@@ -19,6 +19,7 @@
 - Reduced startup time spent preparing settings search.
 - Reduced repeated sorting when hosts register large settings catalogs in a batch.
 - Capitalized the Changed search filter consistently across supported languages.
+- Keep translated Defaults button labels fully visible and show the full value when a dropdown summary is cut off.
 
 ## 2026-10-14
 

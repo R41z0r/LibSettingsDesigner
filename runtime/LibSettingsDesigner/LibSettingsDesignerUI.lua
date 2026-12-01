@@ -3638,15 +3638,17 @@ function lib.HideControlNotePanel(state)
 	end
 end
 
-function lib._Internal.isControlLabelTruncated(row)
-	local title = row and row.Title and row.Title.Text
-	return title and title.IsTruncated and title:IsTruncated() == true
+function lib._Internal.isTextTruncated(text)
+	if not text then return false end
+	if text.IsTruncated and text:IsTruncated() then return true end
+	local width = text:GetWidth()
+	return width > 0 and text.GetUnboundedStringWidth and text:GetUnboundedStringWidth() > width + 1
 end
 
 function lib.GetControlHoverNotes(state, control, row)
 	local notes = lib.NormalizeNoteList(control)
 	local label = control and (control.label or control.id)
-	if label and lib._Internal.isControlLabelTruncated(row) then
+	if label and lib._Internal.isTextTruncated(row and row.Title and row.Title.Text) then
 		notes[#notes + 1] = { order = -2000, truncatedLabel = true }
 	end
 	if lib.IsCompactDensity(state) and hasUsefulDescription(control) then
@@ -4201,6 +4203,14 @@ function makeFlatButton(parent, text, width, height, iconSource, iconIsAtlas)
 	return button
 end
 
+function lib._Internal.makeDefaultsButton(parent, text, height)
+	local button = makeFlatButton(parent, text, 104, height)
+	local label = button.Text
+	local textWidth = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
+	button:SetWidth(math.max(104, math.ceil(textWidth) + 22))
+	return button
+end
+
 local function refreshControlRow(app, control, row)
 	if getControlType(control) == "inlinehint" then return end
 	local enabled = app:IsControlEnabled(control)
@@ -4308,7 +4318,7 @@ local function refreshControlRow(app, control, row)
 				button:Disable()
 			end
 			if button.EnableMouse then
-				button:EnableMouse(buttonEnabled)
+				button:EnableMouse(buttonEnabled or button._eqolValueText ~= nil)
 			end
 			if button._eqolApplyVisual then
 				button._eqolApplyVisual(button)
@@ -5635,6 +5645,26 @@ function lib._Internal.applyDropdownButtonTheme(button, app, control, modernLayo
 	lib.ApplyFlatButtonVisual(button)
 end
 
+function lib._Internal.attachDropdownValueHover(button)
+	if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
+	local function hideValueTooltip(owner)
+		local tooltip = _G.GameTooltip
+		if tooltip and tooltip:IsOwned(owner) then tooltip:Hide() end
+	end
+	button:HookScript("OnEnter", function(owner)
+		local tooltip = _G.GameTooltip
+		local value = owner._eqolValueText
+		if tooltip and lib._Internal.isTextTruncated(value) then
+			tooltip:SetOwner(owner, "ANCHOR_TOP")
+			tooltip:SetText(value:GetText(), 1, 1, 1, 1, true)
+			tooltip:Show()
+		end
+	end)
+	button:HookScript("OnLeave", hideValueTooltip)
+	button:HookScript("OnHide", hideValueTooltip)
+	button:HookScript("PreClick", hideValueTooltip)
+end
+
 local function addDropdownWidget(row, app, control, opts)
 	opts = opts or {}
 	local options = opts.options or getControlOptions(control)
@@ -5657,6 +5687,7 @@ local function addDropdownWidget(row, app, control, opts)
 	row.value.Text:SetJustifyH("LEFT")
 	row.value.Text:SetJustifyV("MIDDLE")
 	button._eqolValueText = row.value.Text
+	lib._Internal.attachDropdownValueHover(button)
 	lib._Internal.applyDropdownTextOutline(row.value.Text, app, control)
 	local arrow = createDropdownArrow(button, app, opts.modern and 14 or 12)
 	button.Arrow = arrow
@@ -5753,6 +5784,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 	row.value.Text:SetJustifyH("LEFT")
 	row.value.Text:SetJustifyV("MIDDLE")
 	button._eqolValueText = row.value.Text
+	lib._Internal.attachDropdownValueHover(button)
 	lib._Internal.applyDropdownTextOutline(row.value.Text, app, control)
 	local arrow = createDropdownArrow(button, app, opts.modern and 14 or 12)
 	button.Arrow = arrow
@@ -7295,7 +7327,7 @@ function lib._Internal.addGroupDefaultsButton(state, header, group)
 		return nil
 	end
 	local L = getLocale(state.app)
-	local button = makeFlatButton(header, L["configCenterDefaults"] or "Defaults", 104, 26)
+	local button = lib._Internal.makeDefaultsButton(header, L["configCenterDefaults"] or "Defaults", 26)
 	button:SetPoint("TOPRIGHT", header, "TOPRIGHT", 0, -8)
 	setFrameBackdrop(button, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
 	setTextColor(button.Text, TEXT.topbarGold)
@@ -10567,7 +10599,7 @@ local function createFrame(app)
 	frame.CustomCloseButton.Label:Hide()
 	lib._Internal.configureCloseButton(frame.CustomCloseButton, frame, app)
 
-	frame.ResetButton = makeFlatButton(frame.TopBar, L["configCenterDefaults"] or "Defaults", 104, 28)
+	frame.ResetButton = lib._Internal.makeDefaultsButton(frame.TopBar, L["configCenterDefaults"] or "Defaults", 28)
 	frame.ResetButton:SetPoint("RIGHT", frame.TopBar, "RIGHT", -12, 0)
 	setFrameBackdrop(frame.ResetButton, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
 	setTextColor(frame.ResetButton.Text, TEXT.topbarGold)
