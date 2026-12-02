@@ -5454,6 +5454,7 @@ local function addSliderWidget(row, app, control, opts)
 	fill:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.95)
 
 	local slider = CreateFrame("Slider", nil, row)
+	slider:EnableMouse(true)
 	slider:SetOrientation("HORIZONTAL")
 	slider:SetPoint("LEFT", track, "LEFT", 0, 0)
 	slider:SetPoint("RIGHT", track, "RIGHT", 0, 0)
@@ -5558,6 +5559,40 @@ local function addSliderWidget(row, app, control, opts)
 		app:SetControlValue(control, value)
 		lib.RefreshVisibleRows(row._state)
 	end)
+
+	local function setValueFromCursor(self)
+		local left, width = self:GetLeft(), self:GetWidth()
+		if not left or width <= 0 then return end
+		local x = GetCursorPosition() / self:GetEffectiveScale()
+		local percent = math.max(0, math.min(1, (x - left) / width))
+		local value = normalize(minValue + (maxValue - minValue) * percent)
+		if self:GetValue() ~= value then self:SetValue(value) end
+	end
+
+	local function stopPointerDrag(self)
+		self:SetScript("OnUpdate", nil)
+	end
+
+	local isMouseButtonDown = _G.IsMouseButtonDown
+	local function updatePointerDrag(self)
+		if not isMouseButtonDown or not isMouseButtonDown("LeftButton") or not app:IsControlEnabled(control) then
+			stopPointerDrag(self)
+			return
+		end
+		setValueFromCursor(self)
+	end
+
+	slider:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" or not app:IsControlEnabled(control) then return end
+		setValueFromCursor(self)
+		self:SetScript("OnUpdate", updatePointerDrag)
+	end)
+	slider:SetScript("OnMouseUp", function(self, button)
+		if button ~= "LeftButton" or not self:GetScript("OnUpdate") then return end
+		if app:IsControlEnabled(control) then setValueFromCursor(self) end
+		stopPointerDrag(self)
+	end)
+	slider:SetScript("OnHide", stopPointerDrag)
 
 	local function adjustByStep(direction)
 		if not app:IsControlEnabled(control) then
