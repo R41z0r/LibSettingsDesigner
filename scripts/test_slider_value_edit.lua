@@ -29,6 +29,9 @@ local function frame()
  end
  function f:GetRight() return self:GetLeft() + self:GetWidth() end
  function f:SetScript(event, fn) self.scripts[event] = fn end
+ function f:GetScript(event) return self.scripts[event] end
+ function f:GetEffectiveScale() return 2 end
+ function f:EnableMouse(enabled) self.mouseEnabled = enabled end
  function f:Hide() self.shown = false end
  function f:Show() self.shown = true end
  function f:IsShown() return self.shown end
@@ -37,9 +40,14 @@ local function frame()
  function f:SetFontObject(font) self.font = font end
  function f:GetFontObject() return self.font end
  function f:SetFocus() self.focus = true end
- function f:SetValue(value) self.value = value end
+ function f:GetValue() return self.value end
+ function f:SetValue(value)
+  if self.value == value then return end
+  self.value = value
+  if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
+ end
  function f:CreateTexture() return frame() end
- for _, method in ipairs({ "SetOrientation", "SetMinMaxValues", "SetValueStep", "SetObeyStepOnDrag", "SetColorTexture", "SetAutoFocus", "SetJustifyH", "SetTextInsets", "HighlightText", "EnableMouse" }) do
+ for _, method in ipairs({ "SetOrientation", "SetMinMaxValues", "SetValueStep", "SetObeyStepOnDrag", "SetColorTexture", "SetAutoFocus", "SetJustifyH", "SetTextInsets", "HighlightText" }) do
   f[method] = function() end
  end
  return f
@@ -48,9 +56,13 @@ local lib = {
  FormatControlValue = function(_, value) return tostring(value) end,
  RefreshVisibleRows = function() end,
 }
+local cursorX, mouseDown
 local env = setmetatable({
  lib = lib, TEXT = { gold = {1, 1, 1} }, CreateFrame = frame,
+ GetCursorPosition = function() return cursorX end,
+ IsMouseButtonDown = function() return mouseDown end,
 }, { __index = _G })
+env._G = env
 local addSliderWidget = assert(load(widget .. "return addSliderWidget", "slider editor", "t", env))()
 
 for _, width in ipairs({ 58, 62, 96 }) do
@@ -89,5 +101,26 @@ for _, width in ipairs({ 58, 62, 96 }) do
  enabled = false
  valueText.scripts.OnMouseUp()
  assert(not edit:IsShown(), "disabled control opened editor")
+ local slider = row.slider
+ assert(slider.mouseEnabled)
+ cursorX, mouseDown = slider:GetLeft() * 2, true
+ slider.scripts.OnMouseDown(slider, "LeftButton")
+ assert(value == 100 and not slider.scripts.OnUpdate, "disabled slider accepted a drag")
+ enabled = true
+ slider.scripts.OnMouseDown(slider, "LeftButton")
+ assert(value == -100 and slider.scripts.OnUpdate)
+ cursorX = (slider:GetLeft() + slider:GetWidth() * 0.75) * 2
+ slider.scripts.OnUpdate(slider)
+ assert(value == 50)
+ cursorX = slider:GetRight() * 2
+ slider.scripts.OnMouseUp(slider, "LeftButton")
+ assert(value == 100 and not slider.scripts.OnUpdate)
+ slider.scripts.OnMouseDown(slider, "LeftButton")
+ mouseDown = false
+ slider.scripts.OnUpdate(slider)
+ assert(not slider.scripts.OnUpdate, "release outside left the update running")
+ slider.scripts.OnMouseDown(slider, "LeftButton")
+ slider.scripts.OnHide(slider)
+ assert(not slider.scripts.OnUpdate, "hiding the slider left the update running")
 end
-print("Slider editor geometry, font, resize, commit, cancel, clamp and disabled-state checks passed.")
+print("Slider editor geometry, font, resize, commit, cancel, clamp, pointer drag and disabled-state checks passed.")
