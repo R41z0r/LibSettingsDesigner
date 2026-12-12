@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Centered tab labels above their underlines.
 - Reduced empty space on pages without tabs and removed redundant default Settings headings.
 
 ### Fixed
