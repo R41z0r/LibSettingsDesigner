@@ -2498,13 +2498,18 @@ local function createSidebarFixedFrame(state, height, y)
 	return frame
 end
 
+lib._Internal.sidebarTransparent = { 0, 0, 0, 0 }
+
+-- Untouched rows have no visible fill or border until selected or hovered.
 function lib._Internal.setSidebarRowBackdrop(row, selected, hovered)
 	if selected then
 		setFrameBackdrop(row, { 0.08, 0.58, 0.56, 0.58 }, { 0, 0, 0, 0 }, "sidebar")
 	elseif hovered then
 		setFrameBackdrop(row, { 0.18, 0.50, 0.50, 0.50 }, { 0, 0, 0, 0 }, "sidebar")
-	else
-		setFrameBackdrop(row, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, "sidebar")
+	elseif row._LibSettingsDesignerBackdropDefinition then
+		setBackdropColor(row, lib._Internal.sidebarTransparent)
+		setBackdropBorderColor(row, lib._Internal.sidebarTransparent)
+		lib.HideTextureStyle(row)
 	end
 end
 
@@ -4164,7 +4169,7 @@ function lib.NormalizeTextValue(text, fallback)
 	return fallback or ""
 end
 
-function makeFlatButton(parent, text, width, height, iconSource, iconIsAtlas)
+function makeFlatButton(parent, text, width, height, iconSource, iconIsAtlas, deferBackdrop)
 	local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
 	button:SetSize(width or 120, height or 26)
 	button._eqolOwner = parent
@@ -4173,7 +4178,9 @@ function makeFlatButton(parent, text, width, height, iconSource, iconIsAtlas)
 	button._eqolHoverBg = lib.ThemeColors.buttonHoverBg
 	button._eqolHoverBorder = lib.ThemeColors.buttonHoverBorder
 	button._eqolBorderStyleKey = "button"
-	applyBackdrop(button, button._eqolNormalBg, button._eqolNormalBorder, "button")
+	if not deferBackdrop then
+		applyBackdrop(button, button._eqolNormalBg, button._eqolNormalBorder, "button")
+	end
 	local leftInset = 10
 	if iconSource then
 		button.Icon = createIcon(button, iconSource, math.min((height or 26) - 8, 18), iconIsAtlas)
@@ -7513,6 +7520,9 @@ function lib.IsPageOrChildNew(app, page)
 	if lib.IsPageNew(app, page) then
 		return true
 	end
+	if app and app._HasNewVisiblePageControls then
+		return app:_HasNewVisiblePageControls(page)
+	end
 	for _, control in ipairs(getVisiblePageControls(app, page)) do
 		if lib.IsControlNew(app, control) then
 			return true
@@ -9963,16 +9973,14 @@ function StateMixin:RefreshSidebarNewBadges()
 			else
 				isNewRow = lib.IsCategoryNew(self.app, row.categoryID)
 			end
-			if isNewRow and not row.NewBadge then
-				row.NewBadge = lib.CreateNewBadge(row)
-				row.NewBadge:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-			end
-			if row.NewBadge and row.NewBadge.SetShown then
+			if isNewRow ~= (row.NewBadge and row.NewBadge:IsShown() or false) then
+				if not row.NewBadge then
+					row.NewBadge = lib.CreateNewBadge(row)
+					row.NewBadge:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+				end
 				row.NewBadge:SetShown(isNewRow)
+				row.Text:SetPoint("RIGHT", row, "RIGHT", isNewRow and -64 or -12, 0)
 			end
-			row.Text:ClearAllPoints()
-			row.Text:SetPoint("LEFT", row.Icon, "RIGHT", 10, 0)
-			row.Text:SetPoint("RIGHT", row, "RIGHT", isNewRow and -64 or -12, 0)
 		end
 	end
 end
@@ -10019,7 +10027,7 @@ function lib._Internal.addSidebarSectionHeader(state, title)
 	return header
 end
 
-function StateMixin:RenderSidebar()
+function StateMixin:RenderSidebar(deferRefresh)
 	clearSidebar(self)
 	self.sidebarRows = {}
 	local frame = self.frame
@@ -10034,7 +10042,6 @@ function StateMixin:RenderSidebar()
 
 	local sidebarSearch = lib._Internal.shouldUseSidebarSearch(self.app)
 	local dashboard = sidebarSearch and createSidebarFixedFrame(self, dashboardHeight, -40) or createSidebarFrame(self, dashboardHeight)
-	lib._Internal.setSidebarRowBackdrop(dashboard, false, false)
 	dashboard.Accent = dashboard:CreateTexture(nil, "OVERLAY")
 	dashboard.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 	dashboard.Accent:SetPoint("TOPLEFT", dashboard, "TOPLEFT", 0, -6)
@@ -10064,7 +10071,6 @@ function StateMixin:RenderSidebar()
 
 	if not sidebarSearch then
 		local search = createSidebarFrame(self, dashboardHeight)
-		lib._Internal.setSidebarRowBackdrop(search, false, false)
 		search.Accent = search:CreateTexture(nil, "OVERLAY")
 		search.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 		search.Accent:SetPoint("TOPLEFT", search, "TOPLEFT", 0, -6)
@@ -10117,9 +10123,8 @@ function StateMixin:RenderSidebar()
 			if featureSidebar then
 				for _, page in ipairs(pages) do
 					if page.sidebarHidden ~= true and page.hideSidebar ~= true then
-						local isNewPage = lib.IsPageOrChildNew(self.app, page)
+						local isNewPage = not deferRefresh and lib.IsPageOrChildNew(self.app, page)
 						local row = createSidebarFrame(self, lib._Internal.resolveSidebarNumber(self.app, "pageRowHeight", 36))
-						lib._Internal.setSidebarRowBackdrop(row, false, false)
 						row.Accent = row:CreateTexture(nil, "OVERLAY")
 						row.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 						row.Accent:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -6)
@@ -10154,9 +10159,8 @@ function StateMixin:RenderSidebar()
 					end
 				end
 			else
-			local isNewCategory = lib.IsCategoryNew(self.app, category.id)
+			local isNewCategory = not deferRefresh and lib.IsCategoryNew(self.app, category.id)
 			local row = createSidebarFrame(self, lib._Internal.getSidebarRowHeight(self.app, category))
-			lib._Internal.setSidebarRowBackdrop(row, false, false)
 			row.Accent = row:CreateTexture(nil, "OVERLAY")
 			row.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 			row.Accent:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -6)
@@ -10193,7 +10197,7 @@ function StateMixin:RenderSidebar()
 	end
 	frame.Sidebar:SetHeight(math.max(1, math.abs(self.sidebarY) + 8))
 	updateScrollFrameVisibility(frame.SidebarScroll)
-	self:RefreshSidebarSelection()
+	if not deferRefresh then self:RefreshSidebarSelection() end
 end
 
 function StateMixin:GetContentScrollKey()
@@ -10571,10 +10575,9 @@ local function createFrame(app)
 	frame.Title:SetShown(not sidebarLayout)
 
 	local function createTopbarActionButton()
-		local button = makeFlatButton(frame.TopBar, "", 32, 28)
+		-- RefreshTopbar applies the action's style before showing the button.
+		local button = makeFlatButton(frame.TopBar, "", 32, 28, nil, nil, true)
 		button:Hide()
-		setFrameBackdrop(button, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
-		setTextColor(button.Text, TEXT.topbarGold)
 		button:SetScript("OnEnter", function(self)
 			setFrameBackdrop(self, lib.ThemeColors.buttonTopbarHoverBg, lib.ThemeColors.buttonHoverBorder, "topbarButton")
 			local action = self._eqolTopbarAction
@@ -10983,7 +10986,7 @@ local function createFrame(app)
 		end
 	end)
 
-	state:RenderSidebar()
+	state:RenderSidebar(true)
 	return frame
 end
 
@@ -11022,18 +11025,6 @@ local function refreshFrameTheme(frame, app)
 	if frame.DensityButton then
 		setFrameBackdrop(frame.DensityButton, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
 		setTextColor(frame.DensityButton.Text, TEXT.topbarGold)
-	end
-	if frame.TopbarTitleActionButtons then
-		for _, button in ipairs(frame.TopbarTitleActionButtons) do
-			setFrameBackdrop(button, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
-			setTextColor(button.Text, TEXT.topbarGold)
-		end
-	end
-	if frame.TopbarActionButtons then
-		for _, button in ipairs(frame.TopbarActionButtons) do
-			setFrameBackdrop(button, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
-			setTextColor(button.Text, TEXT.topbarGold)
-		end
 	end
 	if frame.SearchShell then
 		setFrameBackdrop(frame.SearchShell, lib.ThemeColors.searchBg, lib.ThemeColors.searchBorder, "search")
@@ -11114,8 +11105,9 @@ function lib:Open(appOrID, pageID, focusControlID)
 		frames[app.id] = frame
 	else
 		refreshFrameTheme(frame, app)
-		frame._LibSettingsDesignerState:RenderSidebar()
+		frame._LibSettingsDesignerState:RenderSidebar(true)
 	end
+	-- RenderContent refreshes badges once the destination and its onOpen callback have run.
 	local state = frame._LibSettingsDesignerState
 	pageID, focusControlID = lib.ResolveOpenTarget(app, pageID, focusControlID)
 	if pageID and pageID ~= "dashboard" then

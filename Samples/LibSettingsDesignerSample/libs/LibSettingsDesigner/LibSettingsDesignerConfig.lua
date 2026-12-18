@@ -1085,6 +1085,14 @@ function AppMixin:IsControlNew(control)
 		or self:IsNewTagActive(control.key)
 end
 
+function AppMixin:_HasNewVisiblePageControls(page)
+	if not page then return false end
+	for _, control in ipairs(page.controls or {}) do
+		if self:IsControlNew(control) and self:IsControlVisible(control) then return true end
+	end
+	return false
+end
+
 function AppMixin:GetSearchResults(query, limit)
 	local rawQuery = tostring(query or "")
 	local newOnly = false
