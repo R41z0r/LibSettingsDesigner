@@ -6048,6 +6048,16 @@ local function addInputWidget(row, app, control, opts)
 	return editBox
 end
 
+-- Replacement shapes supply both the fill and border of these controls.
+function lib._Internal.setToggleBackdrop(frame, bg, border)
+	local style = lib.ThemeTextures and lib.ThemeTextures[frame._LibSettingsDesignerBorderStyleKey]
+	if style and style.replaceBackdrop then
+		lib.ApplyTextureStyle(frame, bg, border)
+	else
+		setFrameBackdrop(frame, bg, border)
+	end
+end
+
 local function addToggleWidget(row, app, control, opts)
 	opts = opts or {}
 	local switch = CreateFrame("Button", nil, row, "BackdropTemplate")
@@ -6058,22 +6068,24 @@ local function addToggleWidget(row, app, control, opts)
 	else
 		switch:SetPoint("RIGHT", row, "RIGHT", -16, 0)
 	end
-	applyBackdrop(switch, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 }, "toggle")
+	switch._LibSettingsDesignerBorderStyleKey = "toggle"
+	lib._Internal.setToggleBackdrop(switch, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 })
 
 	switch.Knob = CreateFrame("Frame", nil, switch, "BackdropTemplate")
 	switch.Knob:SetSize(16, 16)
-	applyBackdrop(switch.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 }, "toggleKnob")
+	switch.Knob._LibSettingsDesignerBorderStyleKey = "toggleKnob"
+	lib._Internal.setToggleBackdrop(switch.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 })
 
 	function switch:SetChecked(checked)
 		self.checked = checked == true
 		self.Knob:ClearAllPoints()
 		if self.checked then
-			setFrameBackdrop(self, { 0.020, 0.520, 0.380, 0.94 }, { 0.08, 0.88, 0.66, 0.76 })
-			setFrameBackdrop(self.Knob, { 0.92, 1.00, 0.92, 1.00 }, { 0.76, 1.00, 0.80, 0.90 })
+			lib._Internal.setToggleBackdrop(self, { 0.020, 0.520, 0.380, 0.94 }, { 0.08, 0.88, 0.66, 0.76 })
+			lib._Internal.setToggleBackdrop(self.Knob, { 0.92, 1.00, 0.92, 1.00 }, { 0.76, 1.00, 0.80, 0.90 })
 			self.Knob:SetPoint("RIGHT", self, "RIGHT", -3, 0)
 		else
-			setFrameBackdrop(self, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 })
-			setFrameBackdrop(self.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 })
+			lib._Internal.setToggleBackdrop(self, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 })
+			lib._Internal.setToggleBackdrop(self.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 })
 			self.Knob:SetPoint("LEFT", self, "LEFT", 3, 0)
 		end
 	end
@@ -6084,12 +6096,12 @@ local function addToggleWidget(row, app, control, opts)
 
 	switch._eqolOnEnter = function(self)
 		if self._eqolDisabled then
-			setFrameBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
+			lib._Internal.setToggleBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
 			return
 		end
 		local textureStyle = lib.ThemeTextures and lib.ThemeTextures.toggle
 		if textureStyle and textureStyle.replaceBackdrop then
-			setFrameBackdrop(
+			lib.ApplyTextureStyle(
 				self,
 				self.checked and { 0.025, 0.600, 0.440, 0.98 } or { 0.050, 0.060, 0.062, 0.98 },
 				{ 0, 0, 0, 0 },
@@ -6101,7 +6113,7 @@ local function addToggleWidget(row, app, control, opts)
 	end
 	switch._eqolOnLeave = function(self)
 		if self._eqolDisabled then
-			setFrameBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
+			lib._Internal.setToggleBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
 			return
 		end
 		self:SetChecked(self.checked)
