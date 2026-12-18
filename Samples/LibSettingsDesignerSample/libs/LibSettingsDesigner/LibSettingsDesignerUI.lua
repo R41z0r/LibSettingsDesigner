@@ -2004,6 +2004,11 @@ local function setBackdropBorderColor(frame, color)
 end
 
 local function setFrameBackdrop(frame, bg, border, styleOrKey)
+	local rowFill = frame._LibSettingsDesignerMatrixRowFill
+	if rowFill then
+		rowFill:SetVertexColor(bg[1], bg[2], bg[3], bg[4])
+		return
+	end
 	if styleOrKey == false then
 		frame._LibSettingsDesignerBorderStyleKey = nil
 		frame._LibSettingsDesignerBorderStyle = nil
@@ -2195,11 +2200,43 @@ end
 local getControlType
 local makeFlatButton
 
+function lib._Internal.updateMatrixRowFill(row)
+	local scale = row:GetEffectiveScale()
+	local tileSize = row._LibSettingsDesignerMatrixRowTileSize
+	-- Backdrop tiling uses the row dimensions before the center insets.
+	local width = row:GetWidth() / tileSize * scale
+	local height = row:GetHeight() / tileSize * scale
+	row._LibSettingsDesignerMatrixRowFill:SetTexCoord(0, 0, 0, height, width, 0, width, height)
+end
+
+function lib._Internal.createMatrixRowFill(row, color)
+	local style = getThemeBorder("row")
+	if (lib.ThemeTextures and lib.ThemeTextures.row) or (style.tile and style.tileSize <= 0) then
+		return false
+	end
+	-- Matrix rows use the center of the backdrop with completely transparent edges.
+	local fill = row:CreateTexture(nil, "BACKGROUND")
+	row._LibSettingsDesignerMatrixRowFill = fill
+	local inset = style.insets
+	fill:SetPoint("TOPLEFT", row, "TOPLEFT", inset.left, -inset.top)
+	fill:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -inset.right, inset.bottom)
+	fill:SetTexture(style.bgFile, style.tile, style.tile)
+	fill:SetVertexColor(color[1], color[2], color[3], color[4])
+	if style.tile then
+		row._LibSettingsDesignerMatrixRowTileSize = style.tileSize
+		row:HookScript("OnSizeChanged", lib._Internal.updateMatrixRowFill)
+		lib._Internal.updateMatrixRowFill(row)
+	end
+	return true
+end
+
 local function styleInlineSettingRow(row)
 	local matrixRows = lib._Internal.shouldUseMatrixRows(row and row._state)
 	local matrixBorder = { 0, 0, 0, 0 }
 	local rowBg = matrixRows and MATRIX_ROW_BG or ROW_BG
-	applyBackdrop(row, rowBg, matrixRows and matrixBorder or ROW_BORDER, matrixRows and false or "row")
+	if not matrixRows or not lib._Internal.createMatrixRowFill(row, rowBg) then
+		applyBackdrop(row, rowBg, matrixRows and matrixBorder or ROW_BORDER, "row")
+	end
 	if not matrixRows then
 		createPixelBorder(row, ROW_BORDER)
 	end
