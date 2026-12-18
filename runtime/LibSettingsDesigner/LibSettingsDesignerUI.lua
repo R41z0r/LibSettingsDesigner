@@ -10927,8 +10927,11 @@ local function createFrame(app)
 		lib.ReleaseAllCustomHandles(state)
 	end)
 
+	state.lastSearchBoxText = frame.SearchBox:GetText() or ""
 	frame.SearchBox:SetScript("OnTextChanged", function()
 		local query = frame.SearchBox:GetText() or ""
+		local changed = query ~= state.lastSearchBoxText
+		state.lastSearchBoxText = query
 		if frame.SearchPlaceholder then
 			frame.SearchPlaceholder:SetShown(query == "")
 		end
@@ -10942,7 +10945,7 @@ local function createFrame(app)
 			state.suppressedSearchText = nil
 			if query == expected then return end
 		end
-		if state.suppressSearchRender then
+		if state.suppressSearchRender or not changed then
 			return
 		end
 		state.activeSearchQuery = nil
