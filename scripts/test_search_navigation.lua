@@ -28,7 +28,7 @@ for _, highlightControl in ipairs({ false, true }) do
 		code = assert(source:match("(function StateMixin:SetPage%(.-)function StateMixin:SetDensity"))
 		assert(load(code, "page", "t", env))()
 
-		local box = { text = "test", scripts = {} }
+		local box = { text = "", scripts = {} }
 		function box:GetText() return self.text end
 		function box:SetScript(key, fn) self.scripts[key] = fn end
 		function box:SetText(text)
@@ -49,6 +49,7 @@ for _, highlightControl in ipairs({ false, true }) do
 		}
 		local state = setmetatable({
 			frame = frame,
+			lastSearchBoxText = box:GetText(),
 			app = { GetPage = function() return { id = "page" } end },
 		}, { __index = StateMixin })
 		function state:SaveCurrentContentScroll() end
@@ -64,7 +65,12 @@ for _, highlightControl in ipairs({ false, true }) do
 
 		code = assert(source:match('(frame.SearchBox:SetScript%("OnTextChanged".-)frame.SearchBox:SetScript%("OnEscapePressed"'))
 		assert(load("return function(frame, state) " .. code .. " end", "handler", "t", env))()(frame, state)
+		box.scripts.OnTextChanged()
+		assert(rendered == 0, "Initial empty text notification must not render the page")
+		box.text = "test"
+		box.scripts.OnTextChanged()
 		state:SetPage("page", "target", highlightControl)
+		box.scripts.OnTextChanged()
 		while #queue > 0 do
 			local fn = table.remove(queue, 1)
 			fn()

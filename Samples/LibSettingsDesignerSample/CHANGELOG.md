@@ -13,6 +13,8 @@
 
 ### Fixed
 
+- Clicking the active tab keeps the current page and scroll position.
+- Reduced delays when opening the dashboard, long settings lists and dropdown menus.
 - Slider value editors stay within their column and use the displayed value’s font.
 - Reduced delays when opening settings for the first time.
 - Color opacity is preserved when opening or canceling the color picker.
