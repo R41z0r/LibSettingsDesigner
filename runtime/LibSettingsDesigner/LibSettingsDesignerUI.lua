@@ -1366,17 +1366,36 @@ local function getThemeBorder(styleOrKey)
 	return lib.ThemeBorders[key] or lib.ThemeBorders.default or lib.DEFAULT_BORDER_STYLE
 end
 
-local function applyBackdropDefinition(frame, styleOrKey)
+local function applyBackdropDefinition(frame, styleOrKey, fallbackStyle)
 	if not frame or not frame.SetBackdrop then
 		return
 	end
-	local style = getThemeBorder(styleOrKey)
-	style.backdrop = style.backdrop or lib.BuildThemeBackdrop(style)
-	if frame._LibSettingsDesignerBackdropDefinition == style.backdrop then
+	if frame._eqolBorderStyleKey == "button" and styleOrKey ~= false then
+		local key = type(styleOrKey) == "string" and styleOrKey or frame._LibSettingsDesignerBorderStyleKey or "default"
+		local textureStyle = lib.ThemeTextures and lib.ThemeTextures[key]
+		if textureStyle and textureStyle.replaceBackdrop then return end
+	end
+	local style = getThemeBorder(styleOrKey or fallbackStyle)
+	local definition = style.backdrop
+	if not definition then
+		definition = lib.BuildThemeBackdrop(style)
+		style.backdrop = definition
+	end
+	local current = frame._LibSettingsDesignerBackdropDefinition
+	if current == definition then
 		return
 	end
-	frame:SetBackdrop(style.backdrop)
-	frame._LibSettingsDesignerBackdropDefinition = style.backdrop
+	-- Theme slots can describe the same native backdrop with different tables.
+	if current and current.insets and definition.insets
+		and current.bgFile == definition.bgFile and current.edgeFile == definition.edgeFile
+		and current.tile == definition.tile and current.tileSize == definition.tileSize and current.edgeSize == definition.edgeSize
+		and current.insets.left == definition.insets.left and current.insets.right == definition.insets.right
+		and current.insets.top == definition.insets.top and current.insets.bottom == definition.insets.bottom
+	then
+		return
+	end
+	frame:SetBackdrop(definition)
+	frame._LibSettingsDesignerBackdropDefinition = definition
 end
 
 function lib.SetTextureStyleShown(parts, shown)
@@ -1635,7 +1654,7 @@ local function applyBackdrop(frame, bg, border, styleOrKey)
 	end
 	frame._LibSettingsDesignerBorderStyleKey = type(styleOrKey) == "string" and styleOrKey or frame._LibSettingsDesignerBorderStyleKey
 	frame._LibSettingsDesignerBorderStyle = type(styleOrKey) == "table" and styleOrKey or frame._LibSettingsDesignerBorderStyle
-	applyBackdropDefinition(frame, styleOrKey or frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle or "default")
+	applyBackdropDefinition(frame, styleOrKey, frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle)
 	frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
 	frame:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
 	lib.ApplyTextureStyle(frame, bg, border, styleOrKey)
@@ -1990,7 +2009,7 @@ local function setFrameBackdrop(frame, bg, border, styleOrKey)
 		lib.HideTextureStyle(frame)
 	end
 	if styleOrKey or frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle then
-		applyBackdropDefinition(frame, styleOrKey or frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle)
+		applyBackdropDefinition(frame, styleOrKey, frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle)
 	end
 	setBackdropColor(frame, bg)
 	setBackdropBorderColor(frame, border)
