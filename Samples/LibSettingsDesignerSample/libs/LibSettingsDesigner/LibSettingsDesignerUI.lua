@@ -7528,12 +7528,12 @@ function lib.IsControlNew(app, control)
 	return false
 end
 
-function lib.IsPageOrChildNew(app, page)
+function lib.IsPageOrChildNew(app, page, activeTags)
 	if lib.IsPageNew(app, page) then
 		return true
 	end
 	if app and app._HasNewVisiblePageControls then
-		return app:_HasNewVisiblePageControls(page)
+		return app:_HasNewVisiblePageControls(page, activeTags)
 	end
 	for _, control in ipairs(getVisiblePageControls(app, page)) do
 		if lib.IsControlNew(app, control) then
@@ -7552,12 +7552,12 @@ function lib.IsGroupOrChildNew(app, group)
 	return false
 end
 
-function lib.IsCategoryNew(app, categoryID)
+function lib.IsCategoryNew(app, categoryID, activeTags)
 	if not (app and categoryID) then
 		return false
 	end
 	for _, page in ipairs(app:GetPages(categoryID)) do
-		if lib.IsPageOrChildNew(app, page) then
+		if lib.IsPageOrChildNew(app, page, activeTags) then
 			return true
 		end
 	end
@@ -9976,14 +9976,20 @@ function StateMixin:RequestLayout()
 end
 
 function StateMixin:RefreshSidebarNewBadges()
+	local activeTags
+	local getNewTags = self.app and self.app.opts and self.app.opts.getNewTags
+	if type(getNewTags) == "function" then
+		local ok, tags = pcall(getNewTags, self.app)
+		if ok and type(tags) == "table" then activeTags = tags end
+	end
 	for _, row in pairs(self.sidebarRows or {}) do
 		if row.Text and (row.categoryID or row.pageID) then
 			local isNewRow
 			if row.pageID then
 				local page = self.app and self.app:GetPage(row.pageID)
-				isNewRow = lib.IsPageOrChildNew(self.app, page)
+				isNewRow = lib.IsPageOrChildNew(self.app, page, activeTags)
 			else
-				isNewRow = lib.IsCategoryNew(self.app, row.categoryID)
+				isNewRow = lib.IsCategoryNew(self.app, row.categoryID, activeTags)
 			end
 			if isNewRow ~= (row.NewBadge and row.NewBadge:IsShown() or false) then
 				if not row.NewBadge then

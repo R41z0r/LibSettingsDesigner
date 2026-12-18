@@ -1085,10 +1085,19 @@ function AppMixin:IsControlNew(control)
 		or self:IsNewTagActive(control.key)
 end
 
-function AppMixin:_HasNewVisiblePageControls(page)
+function AppMixin:_HasNewVisiblePageControls(page, activeTags)
 	if not page then return false end
-	for _, control in ipairs(page.controls or {}) do
-		if self:IsControlNew(control) and self:IsControlVisible(control) then return true end
+	if activeTags then
+		for _, control in ipairs(page.controls or {}) do
+			local isNew = (control.newTagID and activeTags[tostring(control.newTagID)] == true)
+				or (control.id and activeTags[tostring(control.id)] == true)
+				or (control.key and activeTags[tostring(control.key)] == true)
+			if isNew and self:IsControlVisible(control) then return true end
+		end
+	else
+		for _, control in ipairs(page.controls or {}) do
+			if self:IsControlNew(control) and self:IsControlVisible(control) then return true end
+		end
 	end
 	return false
 end
