@@ -1370,7 +1370,8 @@ local function applyBackdropDefinition(frame, styleOrKey, fallbackStyle)
 	if not frame or not frame.SetBackdrop then
 		return
 	end
-	if frame._eqolBorderStyleKey == "button" and styleOrKey ~= false then
+	local buttonStyle = frame._eqolBorderStyleKey
+	if (buttonStyle == "button" or buttonStyle == "dropdownControl") and styleOrKey ~= false then
 		local key = type(styleOrKey) == "string" and styleOrKey or frame._LibSettingsDesignerBorderStyleKey or "default"
 		local textureStyle = lib.ThemeTextures and lib.ThemeTextures[key]
 		if textureStyle and textureStyle.replaceBackdrop then return end
