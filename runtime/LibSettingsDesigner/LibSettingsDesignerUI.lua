@@ -4126,12 +4126,12 @@ function lib.SetMultiOptionSelected(selection, value, selected)
 	end
 end
 
-function lib.GetPerOptionSelection(control)
+function lib.GetPerOptionSelection(control, options)
 	local selection = {}
 	if type(control.isSelectedFunc) ~= "function" then
 		return selection
 	end
-	for _, option in ipairs(getControlOptions(control)) do
+	for _, option in ipairs(options or getControlOptions(control)) do
 		local ok, selected = pcall(control.isSelectedFunc, option.value)
 		if ok and selected == true then
 			selection[option.value] = true
@@ -4140,16 +4140,16 @@ function lib.GetPerOptionSelection(control)
 	return selection
 end
 
-function lib.GetMultiSelection(app, control)
+function lib.GetMultiSelection(app, control, options)
 	if control.selectionSource == "perOption" then
-		return lib.GetPerOptionSelection(control)
+		return lib.GetPerOptionSelection(control, options)
 	end
 	local value = app:GetControlValue(control)
 	if type(value) == "table" then
 		return lib.CopySelectionMap(value)
 	end
 	if type(control.isSelectedFunc) == "function" then
-		return lib.GetPerOptionSelection(control)
+		return lib.GetPerOptionSelection(control, options)
 	end
 	return {}
 end
@@ -5798,6 +5798,8 @@ local function addDropdownWidget(row, app, control, opts)
 		if not app:IsControlEnabled(control) then
 			return
 		end
+		-- Share the initial selection only while the menu is built. Later checks must read live state.
+		local opening, openingValue = true, nil
 		MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
 			local menuOptions = opts.options or getControlOptions(control)
 			setDropdownMenuScrollMode(rootDescription, control, #menuOptions)
@@ -5810,6 +5812,10 @@ local function addDropdownWidget(row, app, control, opts)
 			local groupMenus, orderedGroups = {}, {}
 			local function addRadio(parentDescription, option)
 				local radio = parentDescription:CreateRadio(option.label, function(value)
+					if opening then
+						openingValue = openingValue or tostring(getCurrentValue())
+						return openingValue == tostring(value)
+					end
 					return tostring(getCurrentValue()) == tostring(value)
 				end, function(value)
 					if opts.setValue then
@@ -5856,6 +5862,7 @@ local function addDropdownWidget(row, app, control, opts)
 				for _, option in ipairs(group.options) do addRadio(submenu, option) end
 			end
 		end)
+		opening, openingValue = false, nil
 	end)
 	return button
 end
@@ -5900,13 +5907,22 @@ local function addMultiDropdownWidget(row, app, control, opts)
 		if not app:IsControlEnabled(control) then
 			return
 		end
+		-- Share the initial selection only while the menu is built. Later checks must read live state.
+		local opening, openingSelection = true, nil
 		MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
 			local menuOptions = getControlOptions(control)
 			setDropdownMenuScrollMode(rootDescription, control, #menuOptions)
+			local function getSelection()
+				if opening then
+					openingSelection = openingSelection or lib.GetMultiSelection(app, control, menuOptions)
+					return openingSelection
+				end
+				return lib.GetMultiSelection(app, control)
+			end
 			if type(control.selectAllLabel) == "string" and control.selectAllLabel ~= "" then
 				local function areAllOptionsSelected()
 					if #menuOptions == 0 then return false end
-					local selection = lib.GetMultiSelection(app, control)
+					local selection = getSelection()
 					for _, option in ipairs(menuOptions) do
 						if not lib.IsMultiOptionSelected(selection, option.value) then
 							return false
@@ -5947,7 +5963,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 						local submenu = rootDescription:CreateButton(groupLabel)
 						submenu:AddInitializer(function(menuButton)
 							local selected = false
-							local selection = lib.GetMultiSelection(app, control)
+							local selection = getSelection()
 							for _, child in ipairs(menuOptions) do
 								if child.menuGroup == groupKey and lib.IsMultiOptionSelected(selection, child.value) then selected = true; break end
 							end
@@ -5962,7 +5978,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 					sections[menu] = option.menuSection
 				end
 				local function isSelected(value)
-					return lib.IsMultiOptionSelected(lib.GetMultiSelection(app, control), value)
+					return lib.IsMultiOptionSelected(getSelection(), value)
 				end
 				local function setSelected(value)
 					local selection = lib.CopySelectionMap(lib.GetMultiSelection(app, control))
@@ -5994,6 +6010,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 				lib.AttachSoundPreviewCleanupInitializer(check)
 			end
 		end)
+		opening, openingSelection = false, nil
 	end)
 	refreshSummary()
 	return button
