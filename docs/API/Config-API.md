@@ -128,6 +128,7 @@ and `setDensity` when that choice should persist in SavedVariables. Set
 | `getReloadPendingReason(app)` | function | Optional reason text that host actions can show in tooltips. |
 | `dashboard` | table/function | Dashboard hero, cards, status, features, new entries. |
 | `isNewTag` | function | Returns whether a tag should show a new badge. |
+| `getNewTags(app)` | function | Optional snapshot of active tags for sidebar badges and dashboard statistics. Return a table keyed by string tag IDs, with `true` for active tags, including any aliases accepted by `isNewTag`. |
 | `iconTextures` | table | Map `iconKey` to texture path. |
 | `categoryIconTextures` | table | Map category ids/keys to texture path. |
 | `pageDescriptionKeys` / `pageDescriptionLocaleKeys` | table | Map page ids/keys to locale keys for page descriptions. |

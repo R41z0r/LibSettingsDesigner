@@ -1366,17 +1366,37 @@ local function getThemeBorder(styleOrKey)
 	return lib.ThemeBorders[key] or lib.ThemeBorders.default or lib.DEFAULT_BORDER_STYLE
 end
 
-local function applyBackdropDefinition(frame, styleOrKey)
+local function applyBackdropDefinition(frame, styleOrKey, fallbackStyle)
 	if not frame or not frame.SetBackdrop then
 		return
 	end
-	local style = getThemeBorder(styleOrKey)
-	style.backdrop = style.backdrop or lib.BuildThemeBackdrop(style)
-	if frame._LibSettingsDesignerBackdropDefinition == style.backdrop then
+	local buttonStyle = frame._eqolBorderStyleKey
+	if (buttonStyle == "button" or buttonStyle == "dropdownControl") and styleOrKey ~= false then
+		local key = type(styleOrKey) == "string" and styleOrKey or frame._LibSettingsDesignerBorderStyleKey or "default"
+		local textureStyle = lib.ThemeTextures and lib.ThemeTextures[key]
+		if textureStyle and textureStyle.replaceBackdrop then return end
+	end
+	local style = getThemeBorder(styleOrKey or fallbackStyle)
+	local definition = style.backdrop
+	if not definition then
+		definition = lib.BuildThemeBackdrop(style)
+		style.backdrop = definition
+	end
+	local current = frame._LibSettingsDesignerBackdropDefinition
+	if current == definition then
 		return
 	end
-	frame:SetBackdrop(style.backdrop)
-	frame._LibSettingsDesignerBackdropDefinition = style.backdrop
+	-- Theme slots can describe the same native backdrop with different tables.
+	if current and current.insets and definition.insets
+		and current.bgFile == definition.bgFile and current.edgeFile == definition.edgeFile
+		and current.tile == definition.tile and current.tileSize == definition.tileSize and current.edgeSize == definition.edgeSize
+		and current.insets.left == definition.insets.left and current.insets.right == definition.insets.right
+		and current.insets.top == definition.insets.top and current.insets.bottom == definition.insets.bottom
+	then
+		return
+	end
+	frame:SetBackdrop(definition)
+	frame._LibSettingsDesignerBackdropDefinition = definition
 end
 
 function lib.SetTextureStyleShown(parts, shown)
@@ -1635,7 +1655,7 @@ local function applyBackdrop(frame, bg, border, styleOrKey)
 	end
 	frame._LibSettingsDesignerBorderStyleKey = type(styleOrKey) == "string" and styleOrKey or frame._LibSettingsDesignerBorderStyleKey
 	frame._LibSettingsDesignerBorderStyle = type(styleOrKey) == "table" and styleOrKey or frame._LibSettingsDesignerBorderStyle
-	applyBackdropDefinition(frame, styleOrKey or frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle or "default")
+	applyBackdropDefinition(frame, styleOrKey, frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle)
 	frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
 	frame:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
 	lib.ApplyTextureStyle(frame, bg, border, styleOrKey)
@@ -1984,13 +2004,18 @@ local function setBackdropBorderColor(frame, color)
 end
 
 local function setFrameBackdrop(frame, bg, border, styleOrKey)
+	local rowFill = frame._LibSettingsDesignerMatrixRowFill
+	if rowFill then
+		rowFill:SetVertexColor(bg[1], bg[2], bg[3], bg[4])
+		return
+	end
 	if styleOrKey == false then
 		frame._LibSettingsDesignerBorderStyleKey = nil
 		frame._LibSettingsDesignerBorderStyle = nil
 		lib.HideTextureStyle(frame)
 	end
 	if styleOrKey or frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle then
-		applyBackdropDefinition(frame, styleOrKey or frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle)
+		applyBackdropDefinition(frame, styleOrKey, frame._LibSettingsDesignerBorderStyleKey or frame._LibSettingsDesignerBorderStyle)
 	end
 	setBackdropColor(frame, bg)
 	setBackdropBorderColor(frame, border)
@@ -2175,11 +2200,43 @@ end
 local getControlType
 local makeFlatButton
 
+function lib._Internal.updateMatrixRowFill(row)
+	local scale = row:GetEffectiveScale()
+	local tileSize = row._LibSettingsDesignerMatrixRowTileSize
+	-- Backdrop tiling uses the row dimensions before the center insets.
+	local width = row:GetWidth() / tileSize * scale
+	local height = row:GetHeight() / tileSize * scale
+	row._LibSettingsDesignerMatrixRowFill:SetTexCoord(0, 0, 0, height, width, 0, width, height)
+end
+
+function lib._Internal.createMatrixRowFill(row, color)
+	local style = getThemeBorder("row")
+	if (lib.ThemeTextures and lib.ThemeTextures.row) or (style.tile and style.tileSize <= 0) then
+		return false
+	end
+	-- Matrix rows use the center of the backdrop with completely transparent edges.
+	local fill = row:CreateTexture(nil, "BACKGROUND")
+	row._LibSettingsDesignerMatrixRowFill = fill
+	local inset = style.insets
+	fill:SetPoint("TOPLEFT", row, "TOPLEFT", inset.left, -inset.top)
+	fill:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -inset.right, inset.bottom)
+	fill:SetTexture(style.bgFile, style.tile, style.tile)
+	fill:SetVertexColor(color[1], color[2], color[3], color[4])
+	if style.tile then
+		row._LibSettingsDesignerMatrixRowTileSize = style.tileSize
+		row:HookScript("OnSizeChanged", lib._Internal.updateMatrixRowFill)
+		lib._Internal.updateMatrixRowFill(row)
+	end
+	return true
+end
+
 local function styleInlineSettingRow(row)
 	local matrixRows = lib._Internal.shouldUseMatrixRows(row and row._state)
 	local matrixBorder = { 0, 0, 0, 0 }
 	local rowBg = matrixRows and MATRIX_ROW_BG or ROW_BG
-	applyBackdrop(row, rowBg, matrixRows and matrixBorder or ROW_BORDER, matrixRows and false or "row")
+	if not matrixRows or not lib._Internal.createMatrixRowFill(row, rowBg) then
+		applyBackdrop(row, rowBg, matrixRows and matrixBorder or ROW_BORDER, "row")
+	end
 	if not matrixRows then
 		createPixelBorder(row, ROW_BORDER)
 	end
@@ -2498,13 +2555,18 @@ local function createSidebarFixedFrame(state, height, y)
 	return frame
 end
 
+lib._Internal.sidebarTransparent = { 0, 0, 0, 0 }
+
+-- Untouched rows have no visible fill or border until selected or hovered.
 function lib._Internal.setSidebarRowBackdrop(row, selected, hovered)
 	if selected then
 		setFrameBackdrop(row, { 0.08, 0.58, 0.56, 0.58 }, { 0, 0, 0, 0 }, "sidebar")
 	elseif hovered then
 		setFrameBackdrop(row, { 0.18, 0.50, 0.50, 0.50 }, { 0, 0, 0, 0 }, "sidebar")
-	else
-		setFrameBackdrop(row, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, "sidebar")
+	elseif row._LibSettingsDesignerBackdropDefinition then
+		setBackdropColor(row, lib._Internal.sidebarTransparent)
+		setBackdropBorderColor(row, lib._Internal.sidebarTransparent)
+		lib.HideTextureStyle(row)
 	end
 end
 
@@ -2558,9 +2620,9 @@ function lib.GetPageSettingCount(app, page)
 	return #getVisiblePageControls(app, page)
 end
 
-function lib.GetPageCustomizedCount(app, page)
+function lib.GetPageCustomizedCount(app, page, snapshot)
 	if app and type(app.GetPageCustomizedCount) == "function" then
-		return app:GetPageCustomizedCount(page)
+		return app:GetPageCustomizedCount(page, snapshot)
 	end
 	local count = 0
 	for _, control in ipairs(getVisiblePageControls(app, page)) do
@@ -3931,8 +3993,8 @@ local function getControlOptions(control)
 	return options
 end
 
-local function getDropdownValueText(control, value)
-	for _, option in ipairs(getControlOptions(control)) do
+local function getDropdownValueText(control, value, options)
+	for _, option in ipairs(options or getControlOptions(control)) do
 		if tostring(option.value) == tostring(value) then
 			return option.label
 		end
@@ -4064,12 +4126,12 @@ function lib.SetMultiOptionSelected(selection, value, selected)
 	end
 end
 
-function lib.GetPerOptionSelection(control)
+function lib.GetPerOptionSelection(control, options)
 	local selection = {}
 	if type(control.isSelectedFunc) ~= "function" then
 		return selection
 	end
-	for _, option in ipairs(getControlOptions(control)) do
+	for _, option in ipairs(options or getControlOptions(control)) do
 		local ok, selected = pcall(control.isSelectedFunc, option.value)
 		if ok and selected == true then
 			selection[option.value] = true
@@ -4078,22 +4140,23 @@ function lib.GetPerOptionSelection(control)
 	return selection
 end
 
-function lib.GetMultiSelection(app, control)
+function lib.GetMultiSelection(app, control, options)
 	if control.selectionSource == "perOption" then
-		return lib.GetPerOptionSelection(control)
+		return lib.GetPerOptionSelection(control, options)
 	end
 	local value = app:GetControlValue(control)
 	if type(value) == "table" then
 		return lib.CopySelectionMap(value)
 	end
 	if type(control.isSelectedFunc) == "function" then
-		return lib.GetPerOptionSelection(control)
+		return lib.GetPerOptionSelection(control, options)
 	end
 	return {}
 end
 
-function lib.GetMultiSummary(app, control)
-	local selection = lib.GetMultiSelection(app, control)
+function lib.GetMultiSummary(app, control, options)
+	if not options and control.selectionSource == "perOption" then options = getControlOptions(control) end
+	local selection = lib.GetMultiSelection(app, control, options)
 	if type(control.summary) == "function" then
 		local ok, text = pcall(control.summary, selection, control)
 		if ok and text ~= nil and text ~= "" then
@@ -4106,18 +4169,11 @@ function lib.GetMultiSummary(app, control)
 	end
 
 	local labels = {}
-	for _, option in ipairs(getControlOptions(control)) do
-		if lib.IsMultiOptionSelected(selection, option.value) then
-			labels[#labels + 1] = option.label
-			if #labels >= 2 then
-				break
-			end
-		end
-	end
 	local selectedCount = 0
-	for _, option in ipairs(getControlOptions(control)) do
+	for _, option in ipairs(options or getControlOptions(control)) do
 		if lib.IsMultiOptionSelected(selection, option.value) then
 			selectedCount = selectedCount + 1
+			if #labels < 2 then labels[#labels + 1] = option.label end
 		end
 	end
 	if selectedCount == 0 then
@@ -4164,7 +4220,7 @@ function lib.NormalizeTextValue(text, fallback)
 	return fallback or ""
 end
 
-function makeFlatButton(parent, text, width, height, iconSource, iconIsAtlas)
+function makeFlatButton(parent, text, width, height, iconSource, iconIsAtlas, deferBackdrop)
 	local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
 	button:SetSize(width or 120, height or 26)
 	button._eqolOwner = parent
@@ -4173,7 +4229,9 @@ function makeFlatButton(parent, text, width, height, iconSource, iconIsAtlas)
 	button._eqolHoverBg = lib.ThemeColors.buttonHoverBg
 	button._eqolHoverBorder = lib.ThemeColors.buttonHoverBorder
 	button._eqolBorderStyleKey = "button"
-	applyBackdrop(button, button._eqolNormalBg, button._eqolNormalBorder, "button")
+	if not deferBackdrop then
+		applyBackdrop(button, button._eqolNormalBg, button._eqolNormalBorder, "button")
+	end
 	local leftInset = 10
 	if iconSource then
 		button.Icon = createIcon(button, iconSource, math.min((height or 26) - 8, 18), iconIsAtlas)
@@ -4211,7 +4269,7 @@ function lib._Internal.makeDefaultsButton(parent, text, height)
 	return button
 end
 
-local function refreshControlRow(app, control, row)
+local function refreshControlRow(app, control, row, initialDropdownOptions)
 	if getControlType(control) == "inlinehint" then return end
 	local enabled = app:IsControlEnabled(control)
 	local matrixRows = lib._Internal.shouldUseMatrixRows(row and row._state)
@@ -4281,12 +4339,12 @@ local function refreshControlRow(app, control, row)
 		if row.refreshValue then
 			row.refreshValue()
 		elseif getControlType(control) == "multidropdown" then
-			row.value.Text:SetText(lib.GetMultiSummary(app, control))
+			row.value.Text:SetText(lib.GetMultiSummary(app, control, initialDropdownOptions))
 		elseif getControlType(control) == "checkboxdropdown" then
 			row.value.Text:SetText(lib.GetCheckboxDropdownText(app, control))
 		elseif getControlType(control) == "dropdown" or getControlType(control) == "sounddropdown" then
 			local value = app:GetControlValue(control)
-			row.value.Text:SetText(getDropdownValueText(control, value))
+			row.value.Text:SetText(getDropdownValueText(control, value, initialDropdownOptions))
 		else
 			local value = app:GetControlValue(control)
 			row.value.Text:SetText(lib.FormatControlValue(control, value))
@@ -4738,6 +4796,7 @@ function lib.ScrollToControlRow(state, controlID, highlightControl)
 	if not controlID or not state.frame or not state.frame.Scroll then
 		return
 	end
+	if state.ensureControlRow then state.ensureControlRow(controlID) end
 	for _, entry in ipairs(state.controlRows or {}) do
 		local control = entry.control
 		local row = entry.row
@@ -4783,9 +4842,20 @@ function lib.FocusPendingControl(state)
 end
 
 local function clearContent(state)
+	state.ensureVisibleRows, state.ensureControlRow = nil, nil
 	lib.CancelControlFocus(state)
 	lib.ReleaseAllCustomHandles(state)
 	clearFrameList(state.contentFrames)
+	for i = 1, state.matrixSwatchCount or 0 do
+		local swatch = state.matrixSwatches[i]
+		swatch._eqolOwner.swatch = nil
+		swatch._eqolOwner = nil
+		swatch:SetScript("OnClick", nil)
+		swatch:Hide()
+		swatch:ClearAllPoints()
+		swatch:SetParent(nil)
+	end
+	state.matrixSwatchCount = 0
 	state.controlRows = {}
 	state.y = -2
 end
@@ -5734,6 +5804,8 @@ local function addDropdownWidget(row, app, control, opts)
 		if not app:IsControlEnabled(control) then
 			return
 		end
+		-- Share the initial selection only while the menu is built. Later checks must read live state.
+		local opening, openingValue = true, nil
 		MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
 			local menuOptions = opts.options or getControlOptions(control)
 			setDropdownMenuScrollMode(rootDescription, control, #menuOptions)
@@ -5744,8 +5816,13 @@ local function addDropdownWidget(row, app, control, opts)
 				return app:GetControlValue(control)
 			end
 			local groupMenus, orderedGroups = {}, {}
+			local soundDropdown = getControlType(control) == "sounddropdown"
 			local function addRadio(parentDescription, option)
 				local radio = parentDescription:CreateRadio(option.label, function(value)
+					if opening then
+						openingValue = openingValue or tostring(getCurrentValue())
+						return openingValue == tostring(value)
+					end
 					return tostring(getCurrentValue()) == tostring(value)
 				end, function(value)
 					if opts.setValue then
@@ -5763,10 +5840,8 @@ local function addDropdownWidget(row, app, control, opts)
 						lib.RefreshVisibleRows(row._state)
 					end
 				end, option.value)
-				if getControlType(control) == "sounddropdown" then
+				if soundDropdown then
 					lib.AttachSoundPreviewInitializer(radio, control, option)
-				else
-					lib.AttachSoundPreviewCleanupInitializer(radio)
 				end
 			end
 			for _, option in ipairs(menuOptions) do
@@ -5792,8 +5867,9 @@ local function addDropdownWidget(row, app, control, opts)
 				for _, option in ipairs(group.options) do addRadio(submenu, option) end
 			end
 		end)
+		opening, openingValue = false, nil
 	end)
-	return button
+	return options
 end
 
 local function addMultiDropdownWidget(row, app, control, opts)
@@ -5836,13 +5912,22 @@ local function addMultiDropdownWidget(row, app, control, opts)
 		if not app:IsControlEnabled(control) then
 			return
 		end
+		-- Share the initial selection only while the menu is built. Later checks must read live state.
+		local opening, openingSelection = true, nil
 		MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
 			local menuOptions = getControlOptions(control)
 			setDropdownMenuScrollMode(rootDescription, control, #menuOptions)
+			local function getSelection()
+				if opening then
+					openingSelection = openingSelection or lib.GetMultiSelection(app, control, menuOptions)
+					return openingSelection
+				end
+				return lib.GetMultiSelection(app, control)
+			end
 			if type(control.selectAllLabel) == "string" and control.selectAllLabel ~= "" then
 				local function areAllOptionsSelected()
 					if #menuOptions == 0 then return false end
-					local selection = lib.GetMultiSelection(app, control)
+					local selection = getSelection()
 					for _, option in ipairs(menuOptions) do
 						if not lib.IsMultiOptionSelected(selection, option.value) then
 							return false
@@ -5867,10 +5952,8 @@ local function addMultiDropdownWidget(row, app, control, opts)
 						if type(control.callback) == "function" then pcall(control.callback, selection, control) end
 					end
 					lib.RefreshVisibleRows(row._state)
-					refreshSummary()
 				end
-				local check = rootDescription:CreateCheckbox(control.selectAllLabel, areAllOptionsSelected, setAllOptionsSelected)
-				lib.AttachSoundPreviewCleanupInitializer(check)
+				rootDescription:CreateCheckbox(control.selectAllLabel, areAllOptionsSelected, setAllOptionsSelected)
 				rootDescription:CreateDivider()
 			end
 			local groups, sections = {}, {}
@@ -5883,7 +5966,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 						local submenu = rootDescription:CreateButton(groupLabel)
 						submenu:AddInitializer(function(menuButton)
 							local selected = false
-							local selection = lib.GetMultiSelection(app, control)
+							local selection = getSelection()
 							for _, child in ipairs(menuOptions) do
 								if child.menuGroup == groupKey and lib.IsMultiOptionSelected(selection, child.value) then selected = true; break end
 							end
@@ -5898,7 +5981,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 					sections[menu] = option.menuSection
 				end
 				local function isSelected(value)
-					return lib.IsMultiOptionSelected(lib.GetMultiSelection(app, control), value)
+					return lib.IsMultiOptionSelected(getSelection(), value)
 				end
 				local function setSelected(value)
 					local selection = lib.CopySelectionMap(lib.GetMultiSelection(app, control))
@@ -5916,6 +5999,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 						pcall(control.callback, option)
 					end
 					if control.refreshOnChange and row._state then
+						refreshSummary()
 						C_Timer.After(0, function()
 							if row._state and row._state.frame and row._state.frame:IsShown() then
 								row._state:RenderContent()
@@ -5924,15 +6008,13 @@ local function addMultiDropdownWidget(row, app, control, opts)
 					else
 						lib.RefreshVisibleRows(row._state)
 					end
-					refreshSummary()
 				end
-				local check = menu:CreateCheckbox(option.label, isSelected, setSelected, option.value)
-				lib.AttachSoundPreviewCleanupInitializer(check)
+				menu:CreateCheckbox(option.label, isSelected, setSelected, option.value)
 			end
 		end)
+		opening, openingSelection = false, nil
 	end)
-	refreshSummary()
-	return button
+	return options
 end
 
 function lib._Internal.useThemedInput(app, control)
@@ -6041,6 +6123,16 @@ local function addInputWidget(row, app, control, opts)
 	return editBox
 end
 
+-- Replacement shapes supply both the fill and border of these controls.
+function lib._Internal.setToggleBackdrop(frame, bg, border)
+	local style = lib.ThemeTextures and lib.ThemeTextures[frame._LibSettingsDesignerBorderStyleKey]
+	if style and style.replaceBackdrop then
+		lib.ApplyTextureStyle(frame, bg, border)
+	else
+		setFrameBackdrop(frame, bg, border)
+	end
+end
+
 local function addToggleWidget(row, app, control, opts)
 	opts = opts or {}
 	local switch = CreateFrame("Button", nil, row, "BackdropTemplate")
@@ -6051,22 +6143,24 @@ local function addToggleWidget(row, app, control, opts)
 	else
 		switch:SetPoint("RIGHT", row, "RIGHT", -16, 0)
 	end
-	applyBackdrop(switch, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 }, "toggle")
+	switch._LibSettingsDesignerBorderStyleKey = "toggle"
+	lib._Internal.setToggleBackdrop(switch, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 })
 
 	switch.Knob = CreateFrame("Frame", nil, switch, "BackdropTemplate")
 	switch.Knob:SetSize(16, 16)
-	applyBackdrop(switch.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 }, "toggleKnob")
+	switch.Knob._LibSettingsDesignerBorderStyleKey = "toggleKnob"
+	lib._Internal.setToggleBackdrop(switch.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 })
 
 	function switch:SetChecked(checked)
 		self.checked = checked == true
 		self.Knob:ClearAllPoints()
 		if self.checked then
-			setFrameBackdrop(self, { 0.020, 0.520, 0.380, 0.94 }, { 0.08, 0.88, 0.66, 0.76 })
-			setFrameBackdrop(self.Knob, { 0.92, 1.00, 0.92, 1.00 }, { 0.76, 1.00, 0.80, 0.90 })
+			lib._Internal.setToggleBackdrop(self, { 0.020, 0.520, 0.380, 0.94 }, { 0.08, 0.88, 0.66, 0.76 })
+			lib._Internal.setToggleBackdrop(self.Knob, { 0.92, 1.00, 0.92, 1.00 }, { 0.76, 1.00, 0.80, 0.90 })
 			self.Knob:SetPoint("RIGHT", self, "RIGHT", -3, 0)
 		else
-			setFrameBackdrop(self, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 })
-			setFrameBackdrop(self.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 })
+			lib._Internal.setToggleBackdrop(self, { 0.030, 0.036, 0.038, 0.94 }, { 0.28, 0.34, 0.32, 0.62 })
+			lib._Internal.setToggleBackdrop(self.Knob, { 0.34, 0.38, 0.34, 1.00 }, { 0.58, 0.62, 0.52, 0.80 })
 			self.Knob:SetPoint("LEFT", self, "LEFT", 3, 0)
 		end
 	end
@@ -6077,12 +6171,12 @@ local function addToggleWidget(row, app, control, opts)
 
 	switch._eqolOnEnter = function(self)
 		if self._eqolDisabled then
-			setFrameBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
+			lib._Internal.setToggleBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
 			return
 		end
 		local textureStyle = lib.ThemeTextures and lib.ThemeTextures.toggle
 		if textureStyle and textureStyle.replaceBackdrop then
-			setFrameBackdrop(
+			lib.ApplyTextureStyle(
 				self,
 				self.checked and { 0.025, 0.600, 0.440, 0.98 } or { 0.050, 0.060, 0.062, 0.98 },
 				{ 0, 0, 0, 0 },
@@ -6094,7 +6188,7 @@ local function addToggleWidget(row, app, control, opts)
 	end
 	switch._eqolOnLeave = function(self)
 		if self._eqolDisabled then
-			setFrameBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
+			lib._Internal.setToggleBackdrop(self, DISABLED_CONTROL_BG, DISABLED_CONTROL_BORDER)
 			return
 		end
 		self:SetChecked(self.checked)
@@ -6142,7 +6236,24 @@ local function addColorWidget(row, app, control, opts)
 		currentLabel.Text:SetJustifyV("MIDDLE")
 	end
 
-	local swatch = CreateFrame("Button", nil, row, "BackdropTemplate")
+	-- Keep native swatch borders across page changes. Textured themes own extra layers and layout hooks.
+	local state = row._state
+	local swatch
+	if swatchOnly and lib._Internal.shouldUseMatrixRows(state) and not (lib.ThemeTextures and lib.ThemeTextures.swatch) then
+		state.matrixSwatches = state.matrixSwatches or {}
+		state.matrixSwatchCount = (state.matrixSwatchCount or 0) + 1
+		swatch = state.matrixSwatches[state.matrixSwatchCount]
+		if swatch then
+			swatch:SetParent(row)
+			swatch.Texture:SetColorTexture(0, 0, 0, 0)
+			swatch:Show()
+		else
+			swatch = CreateFrame("Button", nil, row, "BackdropTemplate")
+			state.matrixSwatches[state.matrixSwatchCount] = swatch
+		end
+	else
+		swatch = CreateFrame("Button", nil, row, "BackdropTemplate")
+	end
 	swatch._eqolOwner = row
 	swatch._LibSettingsDesignerInlineToggleColor = opts.inlineToggleColor == true
 	swatch:SetSize(34, 24)
@@ -6154,9 +6265,11 @@ local function addColorWidget(row, app, control, opts)
 		swatch:SetPoint("LEFT", row, "LEFT", FIELD_CONTROL_LEFT, -29)
 	end
 	applyBackdrop(swatch, { 0.02, 0.02, 0.02, 0.92 }, CARD_BORDER, "swatch")
-	swatch.Texture = swatch:CreateTexture(nil, "OVERLAY")
-	swatch.Texture:SetPoint("TOPLEFT", swatch, "TOPLEFT", 4, -4)
-	swatch.Texture:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -4, 4)
+	if not swatch.Texture then
+		swatch.Texture = swatch:CreateTexture(nil, "OVERLAY")
+		swatch.Texture:SetPoint("TOPLEFT", swatch, "TOPLEFT", 4, -4)
+		swatch.Texture:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -4, 4)
+	end
 	row.swatch = swatch
 	local button
 	if not swatchOnly then
@@ -6793,6 +6906,7 @@ local function addSettingRow(state, control, pathText, parent, yOffset, width, x
 	local L = getLocale(app)
 	local _ = pathText
 	local controlType = getControlType(control)
+	local initialDropdownOptions
 	local layoutType = getControlLayoutType(control)
 	local compact = lib.IsCompactDensity(state)
 	local matrixRows = lib._Internal.shouldUseMatrixRows(state)
@@ -7011,7 +7125,7 @@ local function addSettingRow(state, control, pathText, parent, yOffset, width, x
 				local inlineWidth = math.max(128, math.min(250, matrixControlWidth))
 				setMatrixTitle()
 				local controlPoint = { "LEFT", row, "LEFT", matrixControlX, 0 }
-				addDropdownWidget(row, app, control, {
+				initialDropdownOptions = addDropdownWidget(row, app, control, {
 					point = controlPoint,
 					width = inlineWidth,
 					modern = true,
@@ -7027,7 +7141,7 @@ local function addSettingRow(state, control, pathText, parent, yOffset, width, x
 				desc:SetHeight(32)
 			end
 			local controlPoint = { "BOTTOMLEFT", row, "BOTTOMLEFT", FIELD_CONTROL_LEFT, compact and 8 or 15 }
-			addDropdownWidget(row, app, control, {
+			initialDropdownOptions = addDropdownWidget(row, app, control, {
 				point = controlPoint,
 				width = controlWidth,
 				configure = {
@@ -7041,7 +7155,7 @@ local function addSettingRow(state, control, pathText, parent, yOffset, width, x
 				local inlineWidth = math.max(140, math.min(250, matrixControlWidth))
 				setMatrixTitle()
 				local controlPoint = { "LEFT", row, "LEFT", matrixControlX, 0 }
-				addMultiDropdownWidget(row, app, control, {
+				initialDropdownOptions = addMultiDropdownWidget(row, app, control, {
 					point = controlPoint,
 					width = inlineWidth,
 					modern = true,
@@ -7057,7 +7171,7 @@ local function addSettingRow(state, control, pathText, parent, yOffset, width, x
 				desc:SetHeight(32)
 			end
 			local controlPoint = { "BOTTOMLEFT", row, "BOTTOMLEFT", FIELD_CONTROL_LEFT, compact and 8 or 15 }
-			addMultiDropdownWidget(row, app, control, {
+			initialDropdownOptions = addMultiDropdownWidget(row, app, control, {
 				point = controlPoint,
 				width = controlWidth,
 				configure = {
@@ -7240,7 +7354,7 @@ local function addSettingRow(state, control, pathText, parent, yOffset, width, x
 		end
 	end
 
-	refreshControlRow(app, control, row)
+	refreshControlRow(app, control, row, initialDropdownOptions)
 	lib.AttachControlNoteHover(row, state, control)
 	if not parent then
 		state.y = snap(state.content, state.y - 10)
@@ -7449,16 +7563,17 @@ local function isPageMasterToggle(page, control)
 	return page.mainToggleID ~= nil and page.mainToggleID == control.id
 end
 
-function lib._Internal.collectEnabledFeaturePages(app, limit)
+function lib._Internal.collectEnabledFeaturePages(app, limit, snapshot)
 	local result = {}
 	local seen = {}
 	for _, control in ipairs(app.controls or {}) do
 		local page = app:GetPage(control.pageID)
-		if (not app.IsControlVisible or app:IsControlVisible(control))
-			and page
+		local visible = snapshot and snapshot.visible[control]
+		if visible == nil then visible = not app.IsControlVisible or app:IsControlVisible(control) end
+		if visible and page
+			and not seen[page.id]
 			and isPageMasterToggle(page, control)
 			and app:GetControlValue(control) == true
-			and not seen[page.id]
 		then
 			result[#result + 1] = page
 			seen[page.id] = true
@@ -7468,11 +7583,11 @@ function lib._Internal.collectEnabledFeaturePages(app, limit)
 	return result
 end
 
-function lib._Internal.collectCustomizedPages(app, limit)
+function lib._Internal.collectCustomizedPages(app, limit, snapshot)
 	local result = {}
 	local pages = app and type(app.GetPages) == "function" and app:GetPages() or (app and app.pages) or {}
 	for _, page in ipairs(pages) do
-		if lib.GetPageCustomizedCount(app, page) > 0 then
+		if lib.GetPageCustomizedCount(app, page, snapshot) > 0 then
 			result[#result + 1] = page
 			if limit and #result >= limit then break end
 		end
@@ -7509,9 +7624,12 @@ function lib.IsControlNew(app, control)
 	return false
 end
 
-function lib.IsPageOrChildNew(app, page)
+function lib.IsPageOrChildNew(app, page, activeTags)
 	if lib.IsPageNew(app, page) then
 		return true
+	end
+	if app and app._HasNewVisiblePageControls then
+		return app:_HasNewVisiblePageControls(page, activeTags)
 	end
 	for _, control in ipairs(getVisiblePageControls(app, page)) do
 		if lib.IsControlNew(app, control) then
@@ -7530,29 +7648,35 @@ function lib.IsGroupOrChildNew(app, group)
 	return false
 end
 
-function lib.IsCategoryNew(app, categoryID)
+function lib.IsCategoryNew(app, categoryID, activeTags)
 	if not (app and categoryID) then
 		return false
 	end
 	for _, page in ipairs(app:GetPages(categoryID)) do
-		if lib.IsPageOrChildNew(app, page) then
+		if lib.IsPageOrChildNew(app, page, activeTags) then
 			return true
 		end
 	end
 	return false
 end
 
-function lib._Internal.collectNewEntries(app, limit)
+function lib._Internal.collectNewEntries(app, limit, snapshot)
 	local result = {}
 	local seen = {}
 	for _, control in ipairs(app.controls or {}) do
-		if (not app.IsControlVisible or app:IsControlVisible(control)) and lib.IsControlNew(app, control) and not seen[control.id] then
-			result[#result + 1] = {
-				title = control.label or control.id,
-				pageID = control.pageID,
-			}
-			seen[control.id] = true
-			if limit and #result >= limit then return result end
+		local visible = snapshot and snapshot.visible[control]
+		if visible == nil then visible = not app.IsControlVisible or app:IsControlVisible(control) end
+		if visible and not seen[control.id] then
+			local isNew = snapshot and snapshot.isNew[control]
+			if isNew == nil then isNew = lib.IsControlNew(app, control) end
+			if isNew then
+				result[#result + 1] = {
+					title = control.label or control.id,
+					pageID = control.pageID,
+				}
+				seen[control.id] = true
+				if limit and #result >= limit then return result end
+			end
 		end
 	end
 	return result
@@ -7634,7 +7758,9 @@ end
 function lib._Internal.renderDashboard(state)
 	local app = state.app
 	local L = getLocale(app)
-	local stats = app:GetStats()
+	-- The status and both lists evaluate the same controls during one render.
+	local snapshot = { visible = {}, customized = {}, isNew = {} }
+	local stats = app:GetStats(snapshot)
 	local dashboard = lib.GetDashboardOptions(app)
 	local hero = type(dashboard.hero) == "table" and dashboard.hero or {}
 	lib._Internal.addContentScrollbarRail(state)
@@ -7659,8 +7785,8 @@ function lib._Internal.renderDashboard(state)
 	local enabledPages = {}
 	local customizedPages = {}
 	if dashboard.features ~= nil and dashboard.features ~= false then
-		enabledPages = lib._Internal.collectEnabledFeaturePages(app, featureConfig.limit or 5)
-		customizedPages = #enabledPages == 0 and lib._Internal.collectCustomizedPages(app, 5) or {}
+		enabledPages = lib._Internal.collectEnabledFeaturePages(app, featureConfig.limit or 5, snapshot)
+		customizedPages = #enabledPages == 0 and lib._Internal.collectCustomizedPages(app, 5, snapshot) or {}
 	end
 	local featurePages = #enabledPages > 0 and enabledPages or customizedPages
 	local featureBadgeText = #enabledPages > 0 and (featureConfig.enabledBadge or L["configCenterEnabled"] or "")
@@ -7669,7 +7795,7 @@ function lib._Internal.renderDashboard(state)
 		or (featureConfig.customizedTitle or L["configCenterSettings"] or "Settings")
 	local newConfig = type(dashboard.newEntries) == "table" and dashboard.newEntries or {}
 	local newEntries = (dashboard.newEntries == nil or dashboard.newEntries == false) and {}
-		or lib._Internal.collectNewEntries(app, newConfig.limit or 3)
+		or lib._Internal.collectNewEntries(app, newConfig.limit or 3, snapshot)
 	local hasFeaturePanel = dashboard.features ~= nil and dashboard.features ~= false
 	local hasNewPanel = #newEntries > 0
 	if not hasFeaturePanel and not hasNewPanel then
@@ -8161,6 +8287,7 @@ function lib._Internal.addPageTabs(state, header, category, selectedPage, startX
 			setTextColor(self.Text and self.Text.Text, selected and (lib.ThemeColors.tabSelectedText or TEXT.gold) or (lib.ThemeColors.tabText or TEXT.muted))
 		end)
 		button:SetScript("OnClick", function()
+			if selected then return end
 			state:SetPage(page.id)
 		end)
 		x = x + tabWidth + tabGap
@@ -8261,6 +8388,7 @@ function lib._Internal.addSectionTabs(state, page, groups)
 			setTextColor(self.Text and self.Text.Text, selected and (lib.ThemeColors.tabSelectedText or TEXT.gold) or (lib.ThemeColors.tabText or TEXT.muted))
 		end)
 		button:SetScript("OnClick", function()
+			if selected then return end
 			state.activePageGroupIDs = state.activePageGroupIDs or {}
 			state.activePageGroupIDs[page.id] = group.id
 			state:RenderContent()
@@ -8402,6 +8530,7 @@ function lib._Internal.addMatrixPageFixedHeader(state, page, groups)
 			setTextColor(self.Text and self.Text.Text, selected and (lib.ThemeColors.tabSelectedText or TEXT.gold) or (lib.ThemeColors.tabText or TEXT.muted))
 		end)
 		button:SetScript("OnClick", function()
+			if selected then return end
 			state.activePageGroupIDs = state.activePageGroupIDs or {}
 			state.activePageGroupIDs[page.id] = group.id
 			state:RenderContent()
@@ -8842,6 +8971,51 @@ function lib._Internal.getGroupControlLayout(state, group, width)
 	}
 end
 
+-- Matrix entries are ordered by vertical position. Keep full layout geometry
+-- for scrolling, but construct controls only as their rows approach the viewport.
+function lib._Internal.deferMatrixRows(state, entries, origin, createRow)
+	local scroll = state.frame.Scroll
+	local function ensure(index)
+		local entry = entries[index]
+		if not entry.created then
+			entry.created = true
+			createRow(index, entry)
+		end
+	end
+	state.ensureControlRow = function(id)
+		for index, entry in ipairs(entries) do
+			if entry.control.id == id or entry.control.key == id then
+				ensure(index)
+				return
+			end
+		end
+	end
+	state.ensureVisibleRows = function(offset)
+		local top = offset - origin - 48
+		local bottom = offset - origin + scroll:GetHeight() + 48
+		local low, high = 1, #entries + 1
+		while low < high do
+			local mid = math.floor((low + high) / 2)
+			local entry = entries[mid]
+			if -entry.y + entry.height < top then low = mid + 1 else high = mid end
+		end
+		for index = low, #entries do
+			if -entries[index].y > bottom then break end
+			ensure(index)
+		end
+	end
+	if not scroll._LibSettingsDesignerRowsHooked then
+		scroll._LibSettingsDesignerRowsHooked = true
+		scroll:HookScript("OnVerticalScroll", function(_, offset)
+			if state.ensureVisibleRows then state.ensureVisibleRows(offset) end
+		end)
+	end
+	-- Hosted controls own their creation, refresh and release lifecycle.
+	for index, entry in ipairs(entries) do
+		if getControlType(entry.control) == "custom" then ensure(index) end
+	end
+end
+
 function lib._Internal.addGroupSection(state, group, pagePath, layout)
 	local matrixRows = lib._Internal.shouldUseMatrixRows(state)
 	local hideHeader = state.tabbedGroupID == group.id or state.singleDefaultGroupID == group.id
@@ -8921,12 +9095,18 @@ function lib._Internal.addGroupSection(state, group, pagePath, layout)
 	if not collapsed then
 		local columnWidth = controlLayout.columnWidth
 		local columnGap = controlLayout.columnGap
-		for index, entry in ipairs(controlLayout.entries) do
+		local function createRow(index, entry)
 			local x = (entry.xOffset or 12) + ((entry.column or 1) - 1) * (columnWidth + columnGap)
 			local row = addSettingRow(state, entry.control, pagePath, section, entry.y + (46 - headerOffset), entry.width or columnWidth, x)
 			if index == #controlLayout.entries and row.Separator then
 				row.Separator:Hide()
 			end
+		end
+		if matrixRows and hideHeader and #controlLayout.entries >= 80 then
+			local origin = -section._LibSettingsDesignerContentY + headerOffset - 46
+			lib._Internal.deferMatrixRows(state, controlLayout.entries, origin, createRow)
+		else
+			for index, entry in ipairs(controlLayout.entries) do createRow(index, entry) end
 		end
 	end
 	if not (layout and layout.noAdvance) then
@@ -9942,6 +10122,10 @@ function StateMixin:RenderContent()
 		lib.SetContentScrollTop(self)
 		self.resetSearchScroll = nil
 	end
+	if self.ensureVisibleRows then
+		self.ensureVisibleRows(lib.GetContentScroll(self))
+		if self.pendingFocusControlID then self.ensureControlRow(self.pendingFocusControlID) end
+	end
 	lib.FocusPendingControl(self)
 	self.pendingCustomFocusID = nil
 	self:RefreshSidebarNewBadges()
@@ -9954,25 +10138,29 @@ function StateMixin:RequestLayout()
 end
 
 function StateMixin:RefreshSidebarNewBadges()
+	local activeTags
+	local getNewTags = self.app and self.app.opts and self.app.opts.getNewTags
+	if type(getNewTags) == "function" then
+		local ok, tags = pcall(getNewTags, self.app)
+		if ok and type(tags) == "table" then activeTags = tags end
+	end
 	for _, row in pairs(self.sidebarRows or {}) do
 		if row.Text and (row.categoryID or row.pageID) then
 			local isNewRow
 			if row.pageID then
 				local page = self.app and self.app:GetPage(row.pageID)
-				isNewRow = lib.IsPageOrChildNew(self.app, page)
+				isNewRow = lib.IsPageOrChildNew(self.app, page, activeTags)
 			else
-				isNewRow = lib.IsCategoryNew(self.app, row.categoryID)
+				isNewRow = lib.IsCategoryNew(self.app, row.categoryID, activeTags)
 			end
-			if isNewRow and not row.NewBadge then
-				row.NewBadge = lib.CreateNewBadge(row)
-				row.NewBadge:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-			end
-			if row.NewBadge and row.NewBadge.SetShown then
+			if isNewRow ~= (row.NewBadge and row.NewBadge:IsShown() or false) then
+				if not row.NewBadge then
+					row.NewBadge = lib.CreateNewBadge(row)
+					row.NewBadge:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+				end
 				row.NewBadge:SetShown(isNewRow)
+				row.Text:SetPoint("RIGHT", row, "RIGHT", isNewRow and -64 or -12, 0)
 			end
-			row.Text:ClearAllPoints()
-			row.Text:SetPoint("LEFT", row.Icon, "RIGHT", 10, 0)
-			row.Text:SetPoint("RIGHT", row, "RIGHT", isNewRow and -64 or -12, 0)
 		end
 	end
 end
@@ -10019,7 +10207,7 @@ function lib._Internal.addSidebarSectionHeader(state, title)
 	return header
 end
 
-function StateMixin:RenderSidebar()
+function StateMixin:RenderSidebar(deferRefresh)
 	clearSidebar(self)
 	self.sidebarRows = {}
 	local frame = self.frame
@@ -10034,7 +10222,6 @@ function StateMixin:RenderSidebar()
 
 	local sidebarSearch = lib._Internal.shouldUseSidebarSearch(self.app)
 	local dashboard = sidebarSearch and createSidebarFixedFrame(self, dashboardHeight, -40) or createSidebarFrame(self, dashboardHeight)
-	lib._Internal.setSidebarRowBackdrop(dashboard, false, false)
 	dashboard.Accent = dashboard:CreateTexture(nil, "OVERLAY")
 	dashboard.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 	dashboard.Accent:SetPoint("TOPLEFT", dashboard, "TOPLEFT", 0, -6)
@@ -10064,7 +10251,6 @@ function StateMixin:RenderSidebar()
 
 	if not sidebarSearch then
 		local search = createSidebarFrame(self, dashboardHeight)
-		lib._Internal.setSidebarRowBackdrop(search, false, false)
 		search.Accent = search:CreateTexture(nil, "OVERLAY")
 		search.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 		search.Accent:SetPoint("TOPLEFT", search, "TOPLEFT", 0, -6)
@@ -10117,9 +10303,8 @@ function StateMixin:RenderSidebar()
 			if featureSidebar then
 				for _, page in ipairs(pages) do
 					if page.sidebarHidden ~= true and page.hideSidebar ~= true then
-						local isNewPage = lib.IsPageOrChildNew(self.app, page)
+						local isNewPage = not deferRefresh and lib.IsPageOrChildNew(self.app, page)
 						local row = createSidebarFrame(self, lib._Internal.resolveSidebarNumber(self.app, "pageRowHeight", 36))
-						lib._Internal.setSidebarRowBackdrop(row, false, false)
 						row.Accent = row:CreateTexture(nil, "OVERLAY")
 						row.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 						row.Accent:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -6)
@@ -10154,9 +10339,8 @@ function StateMixin:RenderSidebar()
 					end
 				end
 			else
-			local isNewCategory = lib.IsCategoryNew(self.app, category.id)
+			local isNewCategory = not deferRefresh and lib.IsCategoryNew(self.app, category.id)
 			local row = createSidebarFrame(self, lib._Internal.getSidebarRowHeight(self.app, category))
-			lib._Internal.setSidebarRowBackdrop(row, false, false)
 			row.Accent = row:CreateTexture(nil, "OVERLAY")
 			row.Accent:SetColorTexture(TEXT.gold[1], TEXT.gold[2], TEXT.gold[3], 0.85)
 			row.Accent:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -6)
@@ -10193,7 +10377,7 @@ function StateMixin:RenderSidebar()
 	end
 	frame.Sidebar:SetHeight(math.max(1, math.abs(self.sidebarY) + 8))
 	updateScrollFrameVisibility(frame.SidebarScroll)
-	self:RefreshSidebarSelection()
+	if not deferRefresh then self:RefreshSidebarSelection() end
 end
 
 function StateMixin:GetContentScrollKey()
@@ -10571,10 +10755,9 @@ local function createFrame(app)
 	frame.Title:SetShown(not sidebarLayout)
 
 	local function createTopbarActionButton()
-		local button = makeFlatButton(frame.TopBar, "", 32, 28)
+		-- RefreshTopbar applies the action's style before showing the button.
+		local button = makeFlatButton(frame.TopBar, "", 32, 28, nil, nil, true)
 		button:Hide()
-		setFrameBackdrop(button, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
-		setTextColor(button.Text, TEXT.topbarGold)
 		button:SetScript("OnEnter", function(self)
 			setFrameBackdrop(self, lib.ThemeColors.buttonTopbarHoverBg, lib.ThemeColors.buttonHoverBorder, "topbarButton")
 			local action = self._eqolTopbarAction
@@ -10924,8 +11107,11 @@ local function createFrame(app)
 		lib.ReleaseAllCustomHandles(state)
 	end)
 
+	state.lastSearchBoxText = frame.SearchBox:GetText() or ""
 	frame.SearchBox:SetScript("OnTextChanged", function()
 		local query = frame.SearchBox:GetText() or ""
+		local changed = query ~= state.lastSearchBoxText
+		state.lastSearchBoxText = query
 		if frame.SearchPlaceholder then
 			frame.SearchPlaceholder:SetShown(query == "")
 		end
@@ -10939,7 +11125,7 @@ local function createFrame(app)
 			state.suppressedSearchText = nil
 			if query == expected then return end
 		end
-		if state.suppressSearchRender then
+		if state.suppressSearchRender or not changed then
 			return
 		end
 		state.activeSearchQuery = nil
@@ -10983,7 +11169,7 @@ local function createFrame(app)
 		end
 	end)
 
-	state:RenderSidebar()
+	state:RenderSidebar(true)
 	return frame
 end
 
@@ -11022,18 +11208,6 @@ local function refreshFrameTheme(frame, app)
 	if frame.DensityButton then
 		setFrameBackdrop(frame.DensityButton, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
 		setTextColor(frame.DensityButton.Text, TEXT.topbarGold)
-	end
-	if frame.TopbarTitleActionButtons then
-		for _, button in ipairs(frame.TopbarTitleActionButtons) do
-			setFrameBackdrop(button, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
-			setTextColor(button.Text, TEXT.topbarGold)
-		end
-	end
-	if frame.TopbarActionButtons then
-		for _, button in ipairs(frame.TopbarActionButtons) do
-			setFrameBackdrop(button, lib.ThemeColors.buttonTopbarBg, lib.ThemeColors.buttonTopbarBorder, "topbarButton")
-			setTextColor(button.Text, TEXT.topbarGold)
-		end
 	end
 	if frame.SearchShell then
 		setFrameBackdrop(frame.SearchShell, lib.ThemeColors.searchBg, lib.ThemeColors.searchBorder, "search")
@@ -11114,8 +11288,9 @@ function lib:Open(appOrID, pageID, focusControlID)
 		frames[app.id] = frame
 	else
 		refreshFrameTheme(frame, app)
-		frame._LibSettingsDesignerState:RenderSidebar()
+		frame._LibSettingsDesignerState:RenderSidebar(true)
 	end
+	-- RenderContent refreshes badges once the destination and its onOpen callback have run.
 	local state = frame._LibSettingsDesignerState
 	pageID, focusControlID = lib.ResolveOpenTarget(app, pageID, focusControlID)
 	if pageID and pageID ~= "dashboard" then

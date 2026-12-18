@@ -847,7 +847,7 @@ function AppMixin:GetPageSettingCount(pageOrID)
 	return #self:GetPageControls(page)
 end
 
-function AppMixin:GetPageCustomizedCount(pageOrID)
+function AppMixin:GetPageCustomizedCount(pageOrID, snapshot)
 	local page = type(pageOrID) == "string" and self.pagesByID[pageOrID] or pageOrID
 	if not page or not self:IsPageVisible(page) then
 		return 0
@@ -864,8 +864,12 @@ function AppMixin:GetPageCustomizedCount(pageOrID)
 	end
 	local count = 0
 	for _, control in ipairs(page.controls or {}) do
-		if self:IsControlVisible(control) and self:IsControlCustomized(control) then
-			count = count + 1
+		local visible = snapshot and snapshot.visible[control]
+		if visible == nil then visible = self:IsControlVisible(control) end
+		if visible then
+			local customized = snapshot and snapshot.customized[control]
+			if customized == nil then customized = self:IsControlCustomized(control) end
+			if customized then count = count + 1 end
 		end
 	end
 	return count
@@ -1085,6 +1089,27 @@ function AppMixin:IsControlNew(control)
 		or self:IsNewTagActive(control.key)
 end
 
+local function hasActiveControlTag(control, activeTags)
+	return (control.newTagID and activeTags[tostring(control.newTagID)] == true)
+		or (control.id and activeTags[tostring(control.id)] == true)
+		or (control.key and activeTags[tostring(control.key)] == true)
+		or false
+end
+
+function AppMixin:_HasNewVisiblePageControls(page, activeTags)
+	if not page then return false end
+	if activeTags then
+		for _, control in ipairs(page.controls or {}) do
+			if hasActiveControlTag(control, activeTags) and self:IsControlVisible(control) then return true end
+		end
+	else
+		for _, control in ipairs(page.controls or {}) do
+			if self:IsControlNew(control) and self:IsControlVisible(control) then return true end
+		end
+	end
+	return false
+end
+
 function AppMixin:GetSearchResults(query, limit)
 	local rawQuery = tostring(query or "")
 	local newOnly = false
@@ -1147,7 +1172,7 @@ function AppMixin:GetSearchResults(query, limit)
 	return results
 end
 
-function AppMixin:IsControlCustomized(control)
+local function isControlCustomized(self, control, default, hasDefault)
 	if not control or control.trackCustomized == false then
 		return false
 	end
@@ -1157,7 +1182,7 @@ function AppMixin:IsControlCustomized(control)
 	if not self:IsControlEnabled(control) then
 		return false
 	end
-	local default, hasDefault = resolveControlDefault(control)
+	if hasDefault == nil then default, hasDefault = resolveControlDefault(control) end
 	if not hasDefault then
 		return false
 	end
@@ -1172,10 +1197,23 @@ function AppMixin:IsControlCustomized(control)
 		return not valuesEqual(storedValue, default)
 	end
 	local value = getEffectiveControlValue(self, control, default, hasDefault)
-	return not valuesEqual(value, default)
+	return not valuesEqual(value, default), value
 end
 
-function AppMixin:GetStats()
+function AppMixin:IsControlCustomized(control)
+	return (isControlCustomized(self, control))
+end
+
+function AppMixin:GetStats(snapshot)
+	-- A host may replace an individual resolver without updating its bulk provider.
+	local activeTags
+	local opts = self.opts
+	if opts and type(opts.getNewTags) == "function" and type(opts.isNewTag) == "function"
+		and opts.isNewTag == self._registeredNewTagResolver
+		and self.IsControlNew == AppMixin.IsControlNew and self.IsNewTagActive == AppMixin.IsNewTagActive then
+		local ok, tags = pcall(opts.getNewTags, self)
+		if ok and type(tags) == "table" then activeTags = tags end
+	end
 	local customized = 0
 	local booleanTrue = 0
 	local controlsWithDefaults = 0
@@ -1188,21 +1226,39 @@ function AppMixin:GetStats()
 		end
 	end
 	for _, control in ipairs(self.controls) do
-		if self:IsControlVisible(control) then
+		local visible = self:IsControlVisible(control)
+		if snapshot then snapshot.visible[control] = not not visible end
+		if visible then
 			controls = controls + 1
+			local effectiveValue
 			local default, hasDefault = resolveControlDefault(control)
 			if hasDefault then
 				controlsWithDefaults = controlsWithDefaults + 1
-				if self:IsControlCustomized(control) then
+				local changed
+				if self.IsControlCustomized == AppMixin.IsControlCustomized then
+					changed, effectiveValue = isControlCustomized(self, control, default, hasDefault)
+				else
+					changed = self:IsControlCustomized(control)
+				end
+				if snapshot then snapshot.customized[control] = not not changed end
+				if changed then
 					customized = customized + 1
 				end
 			end
 			if control.type == "toggle" or control.type == "checkbox" then
-				if getEffectiveControlValue(self, control, default, hasDefault) == true then
+				if effectiveValue == nil then effectiveValue = getEffectiveControlValue(self, control, default, hasDefault) end
+				if effectiveValue == true then
 					booleanTrue = booleanTrue + 1
 				end
 			end
-			if self:IsControlNew(control) then
+			local isNew
+			if activeTags then
+				isNew = hasActiveControlTag(control, activeTags)
+			else
+				isNew = self:IsControlNew(control)
+			end
+			if snapshot then snapshot.isNew[control] = not not isNew end
+			if isNew then
 				newControls = newControls + 1
 			end
 		end
@@ -1265,12 +1321,14 @@ function lib:RegisterAddOn(id, opts)
 	local app = apps[id]
 	if app then
 		app.opts = opts or app.opts or {}
+		if opts then app._registeredNewTagResolver = opts.isNewTag end
 		registerBlizzardSettingsBridge(app)
 		return app
 	end
 	app = {
 		id = id,
 		opts = opts or {},
+		_registeredNewTagResolver = opts and opts.isNewTag,
 		categories = {},
 		categoriesByID = {},
 		pages = {},
