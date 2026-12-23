@@ -3,5 +3,6 @@
 	     License: https://raw.githubusercontent.com/R41z0r/LibSettingsDesigner/main/LICENSE.md
 	     Do not remove this notice from redistributed copies. -->
 	<Script file="LibSettingsDesignerConfig.lua" />
+	<Script file="LibSettingsDesignerContextMenu.lua" />
 	<Script file="LibSettingsDesignerUI.lua" />
 </Ui>

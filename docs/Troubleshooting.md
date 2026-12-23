@@ -64,6 +64,7 @@ Expected XML order:
 ```xml
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
   <Script file="LibSettingsDesignerConfig.lua" />
+  <Script file="LibSettingsDesignerContextMenu.lua" />
   <Script file="LibSettingsDesignerUI.lua" />
 </Ui>
 ```
