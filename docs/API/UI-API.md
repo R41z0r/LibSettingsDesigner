@@ -4,6 +4,7 @@
 
 - [Overview](#overview)
 - [Getting the API](#getting-the-api)
+- [Context Menus](#context-menus)
 - [Methods](#methods)
 - [Open](#open)
 - [Toggle](#toggle)
@@ -38,7 +39,46 @@ local addonName, addon = ...
 local ConfigUI = addon.LibSettingsDesigner and addon.LibSettingsDesigner.UI
 ```
 
-The UI API expects `addon.LibSettingsDesigner.Config` to be loaded first.
+The library XML loads Config and ContextMenu before UI.
+
+## [Context Menus][Top]
+
+The library renders settings dropdowns and action menus on frames owned by the
+host addon. Feature code can use the same menu API after loading the library XML.
+
+```lua
+local ContextMenu = addon.LibSettingsDesigner.ContextMenu
+
+ContextMenu.CreateContextMenu(button, function(owner, root)
+  root:CreateTitle(optionsTitle)
+  root:CreateButton(resetLabel, resetSettings)
+  root:CreateDivider()
+  local submenu = root:CreateButton(filtersLabel)
+  submenu:CreateCheckbox(readyLabel, isFilterSelected, toggleFilter, "ready")
+end)
+```
+
+The generator receives the owner, the root description and any trailing
+arguments passed to `CreateContextMenu`. Buttons, radios and checkboxes pass
+their associated data to the action callback. A checkbox keeps the menu open
+and refreshes the selection display by default. A description supports
+`CreateTitle`, `CreateDivider`, `CreateButton`, `CreateCheckbox`, and
+`CreateRadio`. Add child entries to a button description to create a submenu.
+Use `SetEnabled` and `SetTooltip` on entries and `SetScrollMode(height)` on a
+root or submenu description. `AddInitializer` and `AddResetter` pair row
+customization with cleanup when the library reuses a row. `SetRightPadding`
+reserves label space for an accessory such as a sound preview button.
+
+To position a menu using an anchor, build its description with
+`ContextMenu.CreateRootMenuDescription()` and pass it to
+`ContextMenu.OpenMenu(owner, description, anchor)`. Use
+`ContextMenu.CloseMenus()` to dismiss this host's open menu. The host can
+provide a frame hit-test helper with `ContextMenu.SetMouseOverPredicate`.
+The returned menu handle provides `Close()`, `IsMouseOver()`, and
+`SetClosedCallback(callback)`. Tags set with `SetTag` are metadata on the
+private description. Menus use cursor positioning by default and dismiss on
+outside click, Escape, or when their owner hides. The library handles D-pad,
+confirm and back input when the client uses gamepad UI out of combat.
 
 ## [Methods][Top]
 
@@ -255,7 +295,7 @@ Action fields:
 | `pulse` | `true` applies a subtle alpha pulse. |
 | `onClick(app, action, state, button)` | Click callback for normal actions. |
 | `menu` / `menuItems` / `entries` | Static context-menu entries. |
-| `buildMenu` / `setupMenu` | Callback for custom `MenuUtil.CreateContextMenu` setup. |
+| `buildMenu` / `setupMenu` | Callback that builds entries with the [Context Menu API](#context-menus). |
 
 Menu entries support `text`/`label`, `onClick`, `checked`/`isSelected`,
 `setSelected`, nested `children`/`entries`, `visible`/`isVisible`, and

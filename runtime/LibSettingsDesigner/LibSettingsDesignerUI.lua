@@ -15,7 +15,7 @@ lib._Internal = lib._Internal or {}
 local CreateFrame = _G.CreateFrame
 local UIParent = _G.UIParent
 local C_Texture = _G.C_Texture
-local MenuUtil = _G.MenuUtil
+local ContextMenu = addon.LibSettingsDesigner.ContextMenu
 local ColorPickerFrame = _G.ColorPickerFrame
 local StaticPopupDialogs = _G.StaticPopupDialogs
 local StaticPopup_Show = _G.StaticPopup_Show
@@ -3148,10 +3148,10 @@ local function addTopbarMenuEntry(rootDescription, entry, app, action, state)
 end
 
 local function openTopbarActionMenu(button, action, app, state)
-	if not MenuUtil or type(MenuUtil.CreateContextMenu) ~= "function" then
+	if not ContextMenu or type(ContextMenu.CreateContextMenu) ~= "function" then
 		return
 	end
-	MenuUtil.CreateContextMenu(button, function(owner, rootDescription)
+	ContextMenu.CreateContextMenu(button, function(owner, rootDescription)
 		if type(action.menu) == "function" then
 			pcall(action.menu, rootDescription, owner, app, action, state)
 		elseif type(action.buildMenu) == "function" then
@@ -3334,10 +3334,10 @@ function lib._Internal.addControlMenuEntry(rootDescription, entry, app, control,
 end
 
 function lib._Internal.openControlActionMenu(button, action, app, control, state)
-	if not MenuUtil or type(MenuUtil.CreateContextMenu) ~= "function" then
+	if not ContextMenu or type(ContextMenu.CreateContextMenu) ~= "function" then
 		return
 	end
-	MenuUtil.CreateContextMenu(button, function(owner, rootDescription)
+	ContextMenu.CreateContextMenu(button, function(owner, rootDescription)
 		if type(action.menu) == "function" then
 			pcall(action.menu, rootDescription, owner, app, control, action, state)
 		elseif type(action.buildMenu) == "function" then
@@ -5327,6 +5327,9 @@ function lib.AttachSoundPreviewInitializer(description, control, option)
 	end
 	local soundValue = option and option.value
 	local soundLabel = option and option.label
+	if soundValue ~= nil and soundValue ~= "" and description.SetRightPadding then
+		description:SetRightPadding(26)
+	end
 	description:AddInitializer(function(button)
 		resetSoundPreviewButton(button)
 		if soundValue == nil or soundValue == "" then return end
@@ -5773,7 +5776,7 @@ end
 local function addDropdownWidget(row, app, control, opts)
 	opts = opts or {}
 	local options = opts.options or getControlOptions(control)
-	if #options == 0 or not MenuUtil or not MenuUtil.CreateContextMenu then
+	if #options == 0 or not ContextMenu or not ContextMenu.CreateContextMenu then
 		addConfigureFallback(row, app, control, nil, opts.configure)
 		return
 	end
@@ -5806,7 +5809,7 @@ local function addDropdownWidget(row, app, control, opts)
 		end
 		-- Share the initial selection only while the menu is built. Later checks must read live state.
 		local opening, openingValue = true, nil
-		MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
+		ContextMenu.CreateContextMenu(owner, function(_, rootDescription)
 			local menuOptions = opts.options or getControlOptions(control)
 			setDropdownMenuScrollMode(rootDescription, control, #menuOptions)
 			local function getCurrentValue()
@@ -5875,7 +5878,7 @@ end
 local function addMultiDropdownWidget(row, app, control, opts)
 	opts = opts or {}
 	local options = getControlOptions(control)
-	if #options == 0 or not MenuUtil or not MenuUtil.CreateContextMenu then
+	if #options == 0 or not ContextMenu or not ContextMenu.CreateContextMenu then
 		addConfigureFallback(row, app, control, nil, opts.configure)
 		return
 	end
@@ -5914,7 +5917,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 		end
 		-- Share the initial selection only while the menu is built. Later checks must read live state.
 		local opening, openingSelection = true, nil
-		MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
+		ContextMenu.CreateContextMenu(owner, function(_, rootDescription)
 			local menuOptions = getControlOptions(control)
 			setDropdownMenuScrollMode(rootDescription, control, #menuOptions)
 			local function getSelection()
@@ -5970,7 +5973,7 @@ local function addMultiDropdownWidget(row, app, control, opts)
 							for _, child in ipairs(menuOptions) do
 								if child.menuGroup == groupKey and lib.IsMultiOptionSelected(selection, child.value) then selected = true; break end
 							end
-							menuButton.fontString:SetTextToFit(groupLabel .. (selected and " |TInterface\\Buttons\\UI-CheckBox-Check:16:16|t" or ""))
+							menuButton.fontString:SetText(groupLabel .. (selected and " |TInterface\\Buttons\\UI-CheckBox-Check:16:16|t" or ""))
 						end)
 						groups[groupKey] = submenu
 					end
@@ -6826,9 +6829,9 @@ function lib.AddReorderListWidget(row, app, control, opts)
 			lib.ApplyFlatButtonVisual(item.MoveDown)
 			item.Format:SetScript("OnClick", function(owner)
 				if not app:IsControlEnabled(control) then return end
-				if not MenuUtil or not MenuUtil.CreateContextMenu then return end
+				if not ContextMenu or not ContextMenu.CreateContextMenu then return end
 				local entryID = item._eqolEntryID
-				MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
+				ContextMenu.CreateContextMenu(owner, function(_, rootDescription)
 					rootDescription:SetTag("LIB_SETTINGS_DESIGNER_REORDER_FORMAT")
 					for _, key in ipairs(lib.ReorderList.GetFormatOrder(control)) do
 						rootDescription:CreateRadio(lib.ReorderList.GetFormatLabel(control, key), function() return lib.ReorderList.GetEntryFormatKey(entry) == key end, function()
@@ -6855,9 +6858,9 @@ function lib.AddReorderListWidget(row, app, control, opts)
 			end)
 			item.Actions:SetScript("OnClick", function(owner)
 				if not app:IsControlEnabled(control) then return end
-				if not MenuUtil or not MenuUtil.CreateContextMenu then return end
+				if not ContextMenu or not ContextMenu.CreateContextMenu then return end
 				local entryID = item._eqolEntryID
-				MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
+				ContextMenu.CreateContextMenu(owner, function(_, rootDescription)
 					rootDescription:SetTag("LIB_SETTINGS_DESIGNER_REORDER_ACTIONS")
 					for _, action in ipairs(control.rowActions or {}) do
 						local visible = true

@@ -44,6 +44,7 @@ MyAddon/
     LibSettingsDesigner/
       LibSettingsDesigner.xml
       LibSettingsDesignerConfig.lua
+      LibSettingsDesignerContextMenu.lua
       LibSettingsDesignerUI.lua
       Assets/
 ```
@@ -124,11 +125,12 @@ SettingsWrappers.lua
 SettingsRegistration.lua
 ```
 
-The XML should load Config before UI:
+The XML should load Config and ContextMenu before UI:
 
 ```xml
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
   <Script file="LibSettingsDesignerConfig.lua" />
+  <Script file="LibSettingsDesignerContextMenu.lua" />
   <Script file="LibSettingsDesignerUI.lua" />
 </Ui>
 ```
@@ -172,8 +174,10 @@ Use LibSettingsDesigner names everywhere:
 
 ```text
 LibSettingsDesignerConfig.lua
+LibSettingsDesignerContextMenu.lua
 LibSettingsDesignerUI.lua
 addon.LibSettingsDesigner.Config
+addon.LibSettingsDesigner.ContextMenu
 addon.LibSettingsDesigner.UI
 frame._LibSettingsDesignerState
 ```
@@ -182,7 +186,7 @@ frame._LibSettingsDesignerState
 
 1. Copy `runtime/LibSettingsDesigner/` to `MyAddon/libs/LibSettingsDesigner/`.
 2. Include `libs\LibSettingsDesigner\LibSettingsDesigner.xml` in the TOC.
-3. Confirm XML loads Config before UI.
+3. Confirm XML loads Config and ContextMenu before UI.
 4. Register the app after saved variables/locales are available.
 5. Set `assetRoot` to the vendored asset folder.
 6. Register categories, pages, groups, and controls.
@@ -194,8 +198,7 @@ frame._LibSettingsDesignerState
 
 ## [Common Mistakes][Top]
 
-- Including `LibSettingsDesignerConfig.lua` and `LibSettingsDesignerUI.lua`
-  directly in the TOC in the wrong order instead of using the XML.
+- Listing individual runtime Lua files in the TOC in place of the XML.
 - Forgetting the `Assets/` folder.
 - Using `addonFolder = "MyAddon"` but `assetRoot` points to a different addon.
 - Registering controls before the app/category/page exists.
