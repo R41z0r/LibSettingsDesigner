@@ -229,6 +229,7 @@ local function selectRow(row, button, inputContext)
 	local opened = session
 	local description, frame = row.description, row.menu
 	if not opened or not row.enabled or not description or not hasVisibleRegion(opened.owner) then return end
+	opened.pending = nil
 	local hasSubmenu = #description.children > 0
 	if not description.callback then
 		if hasSubmenu then openSubmenu(row) end
@@ -270,6 +271,13 @@ local function enterRow(row)
 	session.pending = { row = row, elapsed = 0 }
 end
 
+-- Follow the same enter/leave events as the highlight. A transient hit-test miss
+-- during the delay would otherwise discard the only enter event for this row.
+local function leaveRow(row)
+	if session and session.pending and session.pending.row == row then session.pending = nil end
+	hideTooltip(row)
+end
+
 local function update(_, elapsed)
 	local opened = session
 	if not opened then return end
@@ -279,12 +287,12 @@ local function update(_, elapsed)
 	end
 	local pending = opened.pending
 	if not pending then return end
-	if not pending.row:IsVisible() or not isOver(pending.row) then
+	if not pending.row:IsVisible() then
 		opened.pending = nil
 		return
 	end
 	pending.elapsed = pending.elapsed + elapsed
-	if pending.elapsed < 0.18 then return end
+	if pending.elapsed < 0.10 then return end
 	opened.pending = nil
 	local row = pending.row
 	if row.enabled and row.description and #row.description.children > 0 then
@@ -300,7 +308,8 @@ local function createRow(frame)
 	row:RegisterForClicks("LeftButtonUp")
 	row:SetScript("OnClick", function(self, button) selectRow(self, button) end)
 	row:SetScript("OnEnter", enterRow)
-	row:SetScript("OnLeave", hideTooltip)
+	row:SetScript("OnLeave", leaveRow)
+	row:SetScript("OnHide", leaveRow)
 	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 	row.text = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 	row.text:SetJustifyH("LEFT")
