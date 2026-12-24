@@ -3954,6 +3954,7 @@ local function getControlOptions(control)
 	local function resolvedOption(option, key, arrayEntry)
 		local resolved = { value = getOptionValue(option, key, arrayEntry), label = tostring(getOptionLabel(option, key) or key) }
 		if type(option) == "table" then
+			resolved.selectedLabel = option.selectedLabel
 			resolved.menuGroup = option.menuGroup
 			resolved.menuGroupLabel = option.menuGroupLabel
 			resolved.menuGroupOrder = tonumber(option.menuGroupOrder)
@@ -3996,7 +3997,7 @@ end
 local function getDropdownValueText(control, value, options)
 	for _, option in ipairs(options or getControlOptions(control)) do
 		if tostring(option.value) == tostring(value) then
-			return option.label
+			return option.selectedLabel or option.label
 		end
 	end
 	return lib.FormatControlValue(control, value)

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Dropdown options can show a shorter label when closed while keeping previews in the menu.
 - Multi-select dropdowns support grouped submenus, section dividers and indicators for groups with selected options.
 
 ### Changed
