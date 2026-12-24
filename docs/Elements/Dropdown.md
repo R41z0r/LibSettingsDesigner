@@ -21,6 +21,7 @@ A dropdown stores one selected value.
 | `listFunc` | function | Dynamic option map provider. |
 | `optionfunc` | function | Dynamic order/options provider. |
 | `menuHeight` | number | Menu height for long lists. |
+| `selectedLabel` | string | Optional per-option text for the closed dropdown. The menu still shows `label`, including any inline preview. |
 | `menuGroup` | string | Optional per-option submenu id. Omit it to keep the option at the dropdown root. |
 | `menuGroupLabel` | string | Optional submenu label. Defaults to `menuGroup`. |
 | `menuGroupOrder` | number | Optional submenu order. Defaults to `1000`, then labels break ties. |
