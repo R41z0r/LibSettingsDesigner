@@ -247,8 +247,42 @@ reopenHandle:Close()
 getRow("Reopened")
 api.CloseMenus()
 
-gamepadMode = true
 local rootFrame = env.PrivateMenuTestLibSettingsDesignerContextMenu
+api.CreateContextMenu(owner, function(_, root)
+	root:CreateButton("General"):CreateButton("Mouseover")
+	root:CreateButton("Combat"):CreateButton("Always in combat")
+end)
+local general, combatRow = getRow("General"), getRow("Combat")
+local function advance(seconds) rootFrame.scripts.OnUpdate(rootFrame, seconds) end
+click("Combat")
+general.scripts.OnEnter(general)
+advance(0.01) -- The hit test still reports false on this frame.
+general.hover = true
+advance(0.10)
+getRow("Mouseover")
+general.scripts.OnLeave(general)
+combatRow.scripts.OnEnter(combatRow)
+advance(0.03)
+combatRow.scripts.OnLeave(combatRow)
+advance(0.2)
+getRow("Mouseover") -- Crossing a sibling on the way to the submenu.
+general.scripts.OnEnter(general)
+combatRow.scripts.OnEnter(combatRow)
+general.scripts.OnLeave(general)
+advance(0.11)
+getRow("Always in combat")
+general.scripts.OnEnter(general)
+general:Hide()
+general:Show()
+advance(0.2)
+getRow("Always in combat")
+general.scripts.OnEnter(general)
+click("Combat")
+advance(0.2)
+getRow("Always in combat")
+api.CloseMenus()
+
+gamepadMode = true
 local chosen
 api.CreateContextMenu(owner, function(_, root)
 	root:CreateButton("Not selectable"):SetEnabled(false)
