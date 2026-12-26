@@ -360,7 +360,12 @@ end
 local function moveFocus(opened, frame, step)
 	local count = #frame.description.children
 	local start = step < 0 and 1 or 0
-	if opened.focusRow and opened.focusRow.menu == frame then start = opened.focusRow.index end
+	if opened.focusRow and opened.focusRow.menu == frame then
+		start = opened.focusRow.index
+	elseif frame.selectedRow and frame.selectedRow.enabled then
+		setFocus(opened, frame.selectedRow)
+		return
+	end
 	for offset = 1, count do
 		local index = (start - 1 + step * offset) % count + 1
 		local row = frame.rows[index]
@@ -580,6 +585,7 @@ render = function(description, depth, anchorRow, anchor)
 		levels[depth] = frame
 	end
 	frame.description, frame.anchorRow = description, anchorRow
+	frame.selectedRow = nil
 	local y, width = 0, minimumWidth
 	for index, entry in ipairs(description.children) do
 		local row = frame.rows[index]
@@ -591,6 +597,9 @@ render = function(description, depth, anchorRow, anchor)
 		end
 		row.index = index
 		local height, measuredWidth = setupRow(row, entry, y)
+		if not frame.selectedRow and entry.kind == "radio" and not row.retired and row.mark:IsShown() then
+			frame.selectedRow = row
+		end
 		y, width = y + height, math.max(width, measuredWidth)
 	end
 	for index = #description.children + 1, #frame.rows do
@@ -614,12 +623,17 @@ render = function(description, depth, anchorRow, anchor)
 		if overflow then frame.slider:Init(height / y, math.min(1, rowHeight / frame.range)) end
 	else
 		frame.slider:SetMinMaxValues(0, frame.range)
-		frame.slider:SetValue(0)
 	end
 	frame.slider:SetShown(overflow)
-	frame.scroll:SetVerticalScroll(0)
 	position(frame, anchor)
 	frame:Show()
+	if overflow then
+		local row = frame.selectedRow
+		local offset = row and math.floor(row.offset + (row:GetHeight() - height) / 2 + .5) or 0
+		scrollTo(frame, offset)
+	else
+		frame.scroll:SetVerticalScroll(0)
+	end
 	return frame
 end
 

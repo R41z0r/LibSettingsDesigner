@@ -217,6 +217,23 @@ assert(scrollFrame.scrollbarSpace == scrollFrame.slider:GetWidth() + 10)
 scrollFrame.scripts.OnMouseWheel(scrollFrame, -1)
 assert(scrollFrame.scroll:GetVerticalScroll() > 0)
 
+local selected = 18
+local radios = api.CreateRootMenuDescription()
+radios:SetScrollMode(100)
+for index = 1, 25 do
+	radios:CreateRadio("Option " .. index, function(value) return value == selected end, function() end, index)
+end
+local function checkOpening(value, expected)
+	selected = value
+	api.OpenMenu(owner, radios)
+	assert(scrollFrame.scroll:GetVerticalScroll() == expected, "Wrong opening offset for " .. tostring(value))
+	assert(scrollFrame.slider:GetValue() == expected)
+end
+checkOpening(18, 300)
+checkOpening(25, 400)
+checkOpening(1, 0)
+checkOpening(nil, 0)
+
 local checkedMouseover = false
 api.SetMouseOverPredicate(function(frame)
 	checkedMouseover = true
@@ -283,6 +300,10 @@ getRow("Always in combat")
 api.CloseMenus()
 
 gamepadMode = true
+scrollFrame.scroll:SetHeight(100) -- Mock frames do not resolve opposing anchors.
+checkOpening(18, 300)
+assert(scrollFrame.rows[18].highlighted)
+api.CloseMenus()
 local chosen
 api.CreateContextMenu(owner, function(_, root)
 	root:CreateButton("Not selectable"):SetEnabled(false)
