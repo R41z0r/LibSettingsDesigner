@@ -1578,6 +1578,31 @@ function lib.ApplyTextureStyle(frame, bg, border, styleOrKey)
 	end
 end
 
+function lib._Internal.setSwatchColor(swatch, r, g, b, a)
+	swatch.Texture:SetColorTexture(r or 1, g or 1, b or 1, a or 1)
+	-- A dark backdrop alone makes transparent black look opaque.
+	local checks = swatch._opacityChecks
+	local transparent = (a or 1) < 1
+	if transparent and not checks then
+		local base = swatch:CreateTexture(nil, "OVERLAY", nil, -2)
+		base:SetAllPoints(swatch.Texture)
+		base:SetColorTexture(0.82, 0.82, 0.82, 1)
+		checks = { base }
+		swatch._opacityChecks = checks
+		local width, height = (swatch:GetWidth() - 8) / 4, (swatch:GetHeight() - 8) / 2
+		for column = 0, 3 do
+			local cell = swatch:CreateTexture(nil, "OVERLAY", nil, -1)
+			cell:SetSize(width, height)
+			cell:SetPoint("TOPLEFT", base, "TOPLEFT", column * width, -(column % 2) * height)
+			cell:SetColorTexture(0.42, 0.42, 0.42, 1)
+			checks[#checks + 1] = cell
+		end
+	end
+	if checks then
+		for _, texture in ipairs(checks) do texture:SetShown(transparent) end
+	end
+end
+
 function lib.ApplyShapeColorTexture(frame, r, g, b, a)
 	if not (frame and frame.CreateTexture) then
 		return false
@@ -4416,7 +4441,7 @@ local function refreshControlRow(app, control, row, initialDropdownOptions)
 		local key = control.key or control.id
 		local ok, r, g, b, a = pcall(control.getColor, key)
 		if ok then
-			row.swatch.Texture:SetColorTexture(r or 1, g or 1, b or 1, a or 1)
+			lib._Internal.setSwatchColor(row.swatch, r, g, b, a)
 			row.swatch.Texture:SetAlpha(row.swatch._LibSettingsDesignerInlineToggleColor and app:GetControlValue(control) ~= true and 0.35 or 1)
 			lib.ApplyShapeColorTexture(row.swatch, r, g, b, a)
 			if row.hexText then
@@ -6507,7 +6532,7 @@ local function addColorOverridesWidget(row, app, control, opts)
 			if item.Reset and item.Reset.SetShown then
 				item.Reset:SetShown(type(control.clearColor) == "function" and hasOverride)
 			end
-			item.Swatch.Texture:SetColorTexture(r or 1, g or 1, b or 1, a or 1)
+			lib._Internal.setSwatchColor(item.Swatch, r, g, b, a)
 			item.Swatch:SetAlpha(hasOverride and 1 or 0.62)
 			if control.colorizeLabel and enabled then
 				item.Text:SetTextColor(r or TEXT.subtle[1], g or TEXT.subtle[2], b or TEXT.subtle[3], 1)
